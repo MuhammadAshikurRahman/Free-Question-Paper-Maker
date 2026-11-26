@@ -444,6 +444,22 @@ export default function App() {
     };
   }, []);
 
+  // a click on empty paper (not on text, a number, a picture, a table or a button) drops the picks,
+  // so the small action row (line delete, block move, picture...) goes away too
+  useEffect(() => {
+    const blank = (e) => {
+      const t = e.target;
+      if (!(t instanceof Element) || !t.closest('.pm') || !coreRef.current) return;
+      if (t.closest('.host, .qno, .qmark, .ctxdock, .dock-wrap, .ansrow, .omr, .tbox, .mi, img, .shape, table, button, input, select, textarea, a')) return;
+      e.preventDefault();
+      const sel = window.getSelection();
+      if (sel) sel.removeAllRanges();
+      coreRef.current.clearPicks();
+    };
+    window.addEventListener('mousedown', blank);
+    return () => window.removeEventListener('mousedown', blank);
+  }, []);
+
   // ---------- actions ----------
   // The PDF is drawn inside the app at a fixed A4 size (pdfExport.js), so it is the same on a phone and on a computer.
   const layoutRef = useRef(null);
@@ -656,7 +672,7 @@ export default function App() {
   const autoClose = (e) => {
     if (window.innerWidth < 1180 && e.target.closest('.tile') && !e.target.closest('.menu')) setSide(false);
   };
-  const hasCtx = !!(st.blk || st.tbox || st.img || st.math || st.inTable);
+  const hasCtx = !!(st.blk || st.tbox || st.img || st.math || st.inTable || st.hdr);
 
   return (
     <div className={`app ${side ? 'side-open' : 'side-rail'}`}>
@@ -688,7 +704,7 @@ export default function App() {
           <span className="chip">
             <span className="lg">মোট </span>প্রশ্ন <b>{D(stats.q)}টি</b>
           </span>
-          <span className="chip">
+          <span className="chip sum-chip">
             নম্বর <span className="lg">যোগফল </span>
             <b>{D(stats.sum)}</b>
           </span>
@@ -696,7 +712,7 @@ export default function App() {
             <span className="chip warn-chip">⚠ পূর্ণমান {D(stats.declared)} লেখা আছে, কিন্তু যোগফল {D(stats.sum)}</span>
           )}
           {stats.sum > 0 && (stats.declared == null || mismatch) && (
-            <Btn className="small" title="পূর্ণমানের ঘরে যোগফল বসান" onClick={() => core().setTotal(D(stats.sum))}>
+            <Btn className="small total-fix" title="পূর্ণমানের ঘরে যোগফল বসান" onClick={() => core().setTotal(D(stats.sum))}>
               পূর্ণমান {D(stats.sum)} করুন
             </Btn>
           )}
@@ -740,6 +756,10 @@ export default function App() {
               <Btn className="tile set-btn" title="ক / খ সেট চালু বা বন্ধ করুন" onClick={() => core().toggleSets()}>
                 <Icon name="frame" />
                 <span>সেট</span>
+              </Btn>
+              <Btn className="tile sheet-btn" title="সময়, পূর্ণমান ও নিচের দাগ মুছে ফেলে নতুন শীট; আবার চাপলে ফিরে আসবে" onClick={() => core().toggleSheetMeta()}>
+                <Icon name="plus" />
+                <span>শীট</span>
               </Btn>
               <Btn className="tile" title="বিভাগের শিরোনাম (যেমন: ক বিভাগ)" onClick={() => core().addBlock('sec')}>
                 <Icon name="heading" />
@@ -900,7 +920,7 @@ export default function App() {
                 {() => (
                   <>
                     <div className="menu-hint">
-                      শিরোনামের বাম পাশের ছোট বাক্সে ক্লিক করে লাইন বাছুন। কিছু না বাছালে সব লাইনে বদলাবে।
+                      কারসর যে শিরোনাম লাইনে থাকবে শুধু সেটি বদলাবে। একসাথে সব লাইন বদলাতে "সব লাইন বাছুন" চাপুন।
                     </div>
                     <div className="menu-row">
                       <button type="button" className="tbtn small" onClick={() => core().selectHeader(true)}>সব লাইন বাছুন</button>
@@ -1152,6 +1172,12 @@ export default function App() {
       {hasCtx && (
         <div className="dock-wrap">
           <div className="ctxdock" onMouseDown={keepCaret}>
+            {st.hdr && !st.blk && (
+              <div className="ctx-row">
+                <span className="tb-label">শিরোনাম:</span>
+                <Btn className="danger" title="বাছাই করা শিরোনাম লাইন (বা যেখানে কারসর) মুছুন" onClick={() => core().headerDelete()}>✕ লাইন মুছুন</Btn>
+              </div>
+            )}
             {st.blk && (
               <div className="ctx-row">
                 <span className="tb-label">{BLOCK_LABEL[st.blk] || 'এই অংশটি'}:</span>

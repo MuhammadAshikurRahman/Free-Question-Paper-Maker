@@ -523,6 +523,7 @@ select.langsel:focus-visible, select.sizesel:focus-visible, select.fontsel:focus
 /* the value box is one text line high (no extra height from the .host rule) */
 .mrow .val { display: inline-block; min-width: 3em; min-height: 0; line-height: 1.2; margin: 0; padding: 0; border-bottom: 1px dashed #94a3b8; }
 .mrow .val.empty::before { white-space: nowrap; }
+.mrow.sheet-off { display: none; }
 
 /* two columns, the same for both rows: the left fields start at the rule's left edge,
    the right fields end at its right edge (বিষয় / সময় on the left, শ্রেণি / পূর্ণমান on the right) */
@@ -687,6 +688,18 @@ select.langsel:focus-visible, select.sizesel:focus-visible, select.fontsel:focus
 }
 .hdr > .line.picked::before { background: var(--accent); border-color: var(--accent); }
 .hdr > .line.picked { background: rgba(37, 99, 235, .06); }
+/* the pick box is gone: a heading line is selected by clicking it, and its delete button appears.
+   The text sits in the middle of the line's box, top to bottom */
+.hdr > .line::before { display: none; }
+.hdr > .line { display: flex; flex-direction: column; justify-content: center; }
+/* empty heading lines show their hint on ::after, because ::before is the pick box above */
+.hdr > .line.empty::after {
+  content: attr(data-ph-show);
+  position: absolute; left: 22px; right: 22px; top: 0; bottom: 0;
+  display: flex; align-items: center; justify-content: center;
+  color: #94a3b8; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  pointer-events: none;
+}
 /* margin box: one row per side, label | − | value | +, so nothing wraps or gets cut */
 /* the four margin boxes: two per row on a wide panel, one per row on a narrow phone.
    Each side is one line: label, −, value, + (the value takes the spare width, nothing wraps) */
@@ -760,6 +773,8 @@ select.langsel:focus-visible, select.sizesel:focus-visible, select.fontsel:focus
 .pm[data-grip="col"] td, .pm[data-grip="col"] th { cursor: col-resize; }
 .pm[data-grip="row"] td, .pm[data-grip="row"] th { cursor: row-resize; }
 .qno::before { content: counter(qn, bengali) "।"; }
+/* the hint of an empty question sits on the first line, right after the number (not above it) */
+.q > .qbody.empty::before { left: 1.5em; top: var(--qm-extra); }
 .sheet.lang-en .qno::before { content: counter(qn, decimal) "."; }
 .qbody { display: block; width: 100%; min-width: 0; margin: 0; }
 /* the question text starts a standard margin (0.5 cm) in from the left edge. The 1st line still starts
@@ -1002,6 +1017,7 @@ select.langsel:focus-visible, select.sizesel:focus-visible, select.fontsel:focus
   page-break-inside: avoid;
 }
 .hdr .meta { break-inside: avoid; page-break-inside: avoid; }
+.hdr .meta.no-rule { border-bottom: 0; }
 
 /* ================= design layer: colours, gradients, depth, motion =================
    Bangladesh palette: deep bottle green (the flag) with a warm sunrise red-orange spot colour, on a soft warm canvas.
@@ -1096,6 +1112,7 @@ body {
   }
   .host { background: none !important; box-shadow: none !important; }
   .host.empty::before { display: none; }
+  .hdr > .line.empty::after { display: none; }
   .mrow .val, .qmark { border-bottom: 0 !important; }
   .qmark:placeholder-shown { visibility: hidden; }
   .mi:hover { background: none; }
@@ -1461,6 +1478,7 @@ input.qmark,
 
 /* সেট চালু থাকলে সেট বাটন হাইলাইট থাকবে */
 body:has(.hdr[data-sets="1"]) .set-btn { background: var(--accent-soft); border-color: #9db8f5; color: var(--accent-d); font-weight: 700; }
+body:has(.hdr[data-sheet="1"]) .sheet-btn { background: var(--accent-soft); border-color: #9db8f5; color: var(--accent-d); font-weight: 700; }
 /* ---- saved papers and school template (dialogs) ---- */
 .pp-sec { border-top: 1px solid #dde3ee; padding: 12px 0 4px; }
 .pp-sec:first-of-type { border-top: 0; padding-top: 0; }

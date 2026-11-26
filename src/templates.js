@@ -118,13 +118,13 @@ export const setBox = (text = '') =>
 export const header = (v = {}) =>
   `<div class="hdr" data-sets="0">` +
   setBox(v.set) +
-  line('c-big', 'বিদ্যালয়ের নাম লিখুন', v.school) +
-  line('c-mid', 'সেকশন / শাখা (ঐচ্ছিক)', v.section) +
-  line('c-mid', 'পরীক্ষার নাম, যেমন: অর্ধবার্ষিক পরীক্ষা, ২০২৬', v.exam) +
+  line('c-big', 'স্কুলের নাম লিখুন', v.school) +
+  line('c-mid', 'ঠিকানা লিখুন', v.section) +
+  line('c-mid', 'পরীক্ষার নাম লিখুন, যেমন: অর্ধবার্ষিক পরীক্ষা, ২০২৬', v.exam) +
   `<div class="meta">` +
   `<div class="mleft">` +
-  meta('বিষয়', 'Subject', 'বিষয়', v.subject) +
   meta('শ্রেণি', 'Class', 'শ্রেণি', v.cls) +
+  meta('বিষয়', 'Subject', 'বিষয়', v.subject) +
   meta('সময়', 'Time', 'সময়', v.time) +
   `</div>` +
   `<div class="mright">` +

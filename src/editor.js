@@ -13,9 +13,9 @@ const HOST = '[contenteditable="true"]';
 
 // English hint text for the English / Math paper (keys are the Bangla hints in templates.js)
 const PH_EN = {
-  'বিদ্যালয়ের নাম লিখুন': 'School name',
-  'সেকশন / শাখা (ঐচ্ছিক)': 'Section (optional)',
-  'পরীক্ষার নাম, যেমন: অর্ধবার্ষিক পরীক্ষা, ২০২৬': 'Exam name, e.g. Half-Yearly Exam 2026',
+  'স্কুলের নাম লিখুন': 'School name',
+  'ঠিকানা লিখুন': 'Address',
+  'পরীক্ষার নাম লিখুন, যেমন: অর্ধবার্ষিক পরীক্ষা, ২০২৬': 'Exam name, e.g. Half-Yearly Exam 2026',
   'বিষয়': 'Subject',
   'শ্রেণি': 'Class',
   'সময়': 'Time',
@@ -493,6 +493,8 @@ export class Core {
 
   load(html) {
     this.root.innerHTML = html;
+    this.fixHeaderOrder();
+    this.syncSheetClass();
     this.ensureSlots();
     this.ensureAnchors();
     this.paginate();
@@ -571,7 +573,32 @@ export class Core {
   }
 
   // Chrome can leave a list or table inside a <p>; move it out so saved HTML stays valid
+  // শীট: the body gets the class sheet-on; the rules below hide marks boxes and total items while it is on
+  syncSheetClass() {
+    if (!document.getElementById('sheet-on-style')) {
+      const st = document.createElement('style');
+      st.id = 'sheet-on-style';
+      st.textContent =
+        'body.sheet-on .qmark, body.sheet-on .sum-chip, body.sheet-on .warn-chip, body.sheet-on .total-fix { display: none !important; }';
+      document.head.appendChild(st);
+    }
+    const hdr = this.root.querySelector('.hdr');
+    document.body.classList.toggle('sheet-on', !!hdr && hdr.dataset.sheet === '1');
+  }
+
+  // papers saved before the change have বিষয় before শ্রেণি in the header; move শ্রেণি first
+  fixHeaderOrder() {
+    const left = this.root.querySelector('.hdr .mleft');
+    if (!left) return;
+    const rows = Array.from(left.querySelectorAll(':scope > .mrow'));
+    const find = (ph) => rows.find((r) => r.querySelector('.val') && r.querySelector('.val').dataset.ph === ph);
+    const cls = find('শ্রেণি');
+    const sub = find('বিষয়');
+    if (cls && sub && rows.indexOf(sub) < rows.indexOf(cls)) sub.before(cls);
+  }
+
   fixNesting() {
+    this.fixHeaderOrder();
     this.root.querySelectorAll('p > ol, p > ul, p > table').forEach((el) => {
       const p = el.parentElement;
       p.after(el);
@@ -1053,8 +1080,11 @@ export class Core {
     const pic = this.pictureNow();
     const math = this.selMath && this.selMath.isConnected ? this.selMath : null;
     // a picture or fraction that was clicked keeps its settings, even if the caret is somewhere else
-    if (!host && !pic && !math) return null;
+    const hdrPicked = this.root.querySelectorAll('.hdr > .line.picked').length;
+    if (!host && !pic && !math && !hdrPicked) return null;
     const el = host ? elOf(anchor) : null;
+    // a heading line (the caret in it, or one picked with its small box) gets the heading row in the dock
+    const hdrHere = !!(el && el.closest && el.closest('.hdr > .line'));
     const q = (c) => {
       if (!host) return false;
       try {
@@ -1086,6 +1116,9 @@ export class Core {
       cell: !!this.root.querySelector('.csel'),
       selFonts: info.fonts,
       selSizes: info.sizes,
+      hdr: hdrHere || hdrPicked > 0,
+      // the caret / focus is in the paper: the action row only shows while the teacher is working in it
+      inPaper: !!(document.activeElement && this.root.contains(document.activeElement)),
     };
   }
 
@@ -1118,8 +1151,8 @@ export class Core {
   }
 
   emitState() {
-    const s = this.state();
-    if (!s) return;
+    // no selection or picture now: send an empty state, so the action row goes away
+    const s = this.state() || {};
     const str = JSON.stringify(s);
     if (str !== this.stateStr) {
       this.stateStr = str;
@@ -1159,6 +1192,9 @@ export class Core {
     }
     if (sel && sel.rangeCount && this.hostOf(sel.anchorNode)) {
       this.lastSel = this.saveSel();
+      this.emitState();
+    } else if (!sel || !sel.rangeCount || (sel.anchorNode && this.root.contains(sel.anchorNode))) {
+      // the caret left every text box (a click on empty paper): send an empty state, so the action row goes away
       this.emitState();
     }
   }
@@ -1377,6 +1413,33 @@ export class Core {
   }
 
   // ক / খ সেট বক্স চালু বা বন্ধ করা (পুরনো কাগজেও কাজ করবে)
+  // শীট (toggle): on = hide the সময় and পূর্ণমান row, the marks boxes and the total chips in the status bar.
+  // The black rule and the questions stay. Off = everything comes back.
+  toggleSheetMeta() {
+    const hdr = this.root.querySelector('.hdr');
+    if (!hdr) return;
+    this.mutate(() => {
+      const on = hdr.dataset.sheet !== '1';
+      hdr.dataset.sheet = on ? '1' : '0';
+      // values cleared by the earlier version of শীট go back first
+      hdr.querySelectorAll('.mrow .val[data-saved]').forEach((val) => {
+        if (!val.textContent.trim()) val.textContent = val.dataset.saved;
+        delete val.dataset.saved;
+      });
+      hdr.querySelectorAll('.meta').forEach((m) => m.classList.remove('no-rule'));
+      this.syncSheetClass();
+      hdr.querySelectorAll('.mrow').forEach((row) => {
+        const val = row.querySelector('.val');
+        if (!val) return;
+        const isTime = val.dataset.ph === 'সময়';
+        const isTotal = val.dataset.total === '1';
+        if (!isTime && !isTotal) return;
+        row.classList.toggle('sheet-off', on);
+      });
+      this.refreshEmpty();
+    });
+  }
+
   toggleSets() {
     const hdr = this.root.querySelector('.hdr');
     if (!hdr) return;
@@ -1464,6 +1527,19 @@ export class Core {
     const b = this.currentBlock();
     if (!b) return this.notice('আগে যে প্রশ্ন/ঘরটি মুছতে চান তার ভেতরে ক্লিক করুন।');
     this.mutate(() => b.remove());
+  }
+
+  // delete the picked heading lines, or the heading line the caret is in when none is picked
+  headerDelete() {
+    let targets = Array.from(this.root.querySelectorAll('.hdr > .line.picked'));
+    if (!targets.length) {
+      const sel = window.getSelection();
+      const el = sel && sel.rangeCount ? elOf(sel.anchorNode) : null;
+      const line = el && el.closest ? el.closest('.hdr > .line') : null;
+      targets = line ? [line] : [];
+    }
+    if (!targets.length) return this.notice('আগে যে শিরোনাম লাইনটি মুছতে চান সেটি বাছাই করুন বা তার ভেতরে ক্লিক করুন।');
+    this.mutate(() => targets.forEach((t) => t.remove()));
   }
 
   duplicateBlock() {
@@ -1573,11 +1649,26 @@ export class Core {
     });
   }
 
+  // a click on empty paper: forget the picked picture, fraction and header lines
+  clearPicks() {
+    if (this.selImg) this.selImg.classList.remove('imgsel');
+    this.selImg = null;
+    if (this.selMath) this.selMath.classList.remove('mathsel');
+    this.selMath = null;
+    this.selectHeader(false);
+    // tell the toolbar at once (the selection may already have been empty, so no selectionchange came)
+    this.emitState();
+  }
+
   // ---------- header lines (school name, section, exam, and the centred lines) ----------
-  // the picked header lines, or every header line when none is picked
+  // the picked header lines; else the header line the caret is in; else every header line
   headerTargets() {
     const picked = Array.from(this.root.querySelectorAll('.hdr > .line.picked'));
-    return picked.length ? picked : Array.from(this.root.querySelectorAll('.hdr > .line'));
+    if (picked.length) return picked;
+    const sel = window.getSelection();
+    const el = sel && sel.rangeCount ? elOf(sel.anchorNode) : null;
+    const cur = el && el.closest ? el.closest('.hdr > .line') : null;
+    return cur ? [cur] : Array.from(this.root.querySelectorAll('.hdr > .line'));
   }
 
   // set one style on the picked header lines (or all of them)
