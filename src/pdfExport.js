@@ -1,3 +1,4 @@
+
 // pdfExport.js
 // Makes the question paper's PDF inside the app, at a fixed A4 size, the same on every device.
 //
@@ -82,27 +83,70 @@ function makeStage(sheet, host, widthPx) {
   });
   // The marks boxes (<input class="qmark">) become plain text in the PDF copy. html2canvas cuts text that is taller
   // than its box, and a Bangla vowel sign (ু, ূ) hangs below the line box, so the bottom of the digits was lost.
-  // The copy gets no fixed height, a taller line and room under the text; the margin takes that room back,
-  // so the question layout does not move.
-  cs.querySelectorAll('input.qmark').forEach((inp) => {
+  // The copy keeps the screen's float (the class does that): only the box height is left free, so the text is
+  // not cut, and the margins and the float position come from the same CSS as on screen.
+  const liveMarks = sheet.querySelectorAll('input.qmark');
+  cs.querySelectorAll('input.qmark').forEach((inp, idx) => {
     const span = document.createElement('span');
     span.className = inp.className;
     span.textContent = inp.value;
+    // the same font, size and line height as the box on the screen (read from it), so the marks sit on the
+    // first line of the question in the PDF too, not on the line below
+    const live = getComputedStyle(liveMarks[idx] || inp); // the box on the screen (the copy is not in the page yet)
     setImportant(span, {
-      display: 'block',
       height: 'auto',
       'min-height': '0px',
-      'line-height': '1.9',
-      padding: '0px 0px 0.45em 0px',
-      'margin-top': 'var(--qm-extra)',
-      'margin-bottom': '-0.45em',
+      'line-height': live.lineHeight,
+      'font-family': live.fontFamily,
+      'font-size': live.fontSize,
+      padding: '0px',
       overflow: 'visible',
       'white-space': 'nowrap',
-      border: '0px',
     });
     if (!inp.value) span.style.setProperty('visibility', 'hidden', 'important'); // an empty box prints nothing
     inp.replaceWith(span);
   });
+  // Materialize sub-question list markers (ক., (ক), a., (a)) as real DOM spans in the PDF clone
+  // so html2canvas never drops @counter-style or Bengali counter() glyphs.
+  const BN_ALPHA = ['ক', 'খ', 'গ', 'ঘ', 'ঙ', 'চ', 'ছ', 'জ', 'ঝ', 'ঞ', 'ট', 'ঠ', 'ড', 'ঢ', 'ণ', 'ত', 'থ', 'দ', 'ধ', 'ন', 'প', 'ফ', 'ব', 'ভ', 'ম', 'য', 'র', 'ল', 'শ', 'ষ', 'স', 'হ'];
+  cs.querySelectorAll('ol.ol-bn, ol.ol-mcq-bn, ol.ol-en, ol.ol-mcq-en, ol[data-kind]').forEach((ol) => {
+    const kind = ol.dataset.kind || (
+      ol.classList.contains('ol-mcq-bn') ? 'mcq-bn' :
+      ol.classList.contains('ol-mcq-en') ? 'mcq-en' :
+      ol.classList.contains('ol-en') ? 'en' :
+      ol.classList.contains('ol-bn') ? 'bn' : ''
+    );
+    if (!kind) return;
+    ol.style.setProperty('list-style', 'none', 'important');
+    ol.classList.add('pdf-ol-flat');
+    const items = Array.from(ol.children).filter((ch) => ch.tagName === 'LI');
+    items.forEach((li, i) => {
+      if (li.querySelector('.pdf-ol-mk')) return;
+      let label = '';
+      if (kind === 'bn' || kind === 'cq-bn') {
+        label = `${BN_ALPHA[i] || i + 1}. `;
+      } else if (kind === 'mcq-bn') {
+        label = `(${BN_ALPHA[i] || i + 1}) `;
+      } else if (kind === 'en') {
+        label = `${String.fromCharCode(97 + (i % 26))}. `;
+      } else if (kind === 'mcq-en') {
+        label = `(${String.fromCharCode(97 + (i % 26))}) `;
+      }
+      if (!label) return;
+      const mk = document.createElement('span');
+      mk.className = 'pdf-ol-mk';
+      mk.textContent = label;
+      setImportant(mk, {
+        display: 'inline-block',
+        'min-width': '1.8em',
+        'margin-left': '-1.8em',
+        'font-weight': 'inherit',
+      });
+      li.style.setProperty('padding-left', '1.8em', 'important');
+      li.insertBefore(mk, li.firstChild);
+    });
+  });
+
   cs.querySelectorAll('.tbgrip, .tbrot, .tbsz, .dropmark, .pinch-badge').forEach((el) => el.remove());
   cs.querySelectorAll('.imgsel, .mathsel, .csel, .focus').forEach((el) => el.classList.remove('imgsel', 'mathsel', 'csel', 'focus'));
   cs.querySelectorAll('[contenteditable]').forEach((el) => el.setAttribute('contenteditable', 'false'));
@@ -173,7 +217,41 @@ function copyStyles(cs, widthPx, m) {
 }
 
 // the rendering of a part of the stage as an image (CSS pixels cut out of the stage, at SHARPNESS)
-function capture(stage, y, height, width, totalH) {
+// A picture from the online question bank is a web link. The PDF is drawn from a copy of the paper, and the copy is
+// drawn before a linked picture has arrived, so the picture was left out. Here every picture is loaded first and
+// kept as its own data copy (the same as a picture added from the computer).
+async function readyImages(root) {
+  const imgs = Array.from(root.querySelectorAll('img'));
+  await Promise.all(
+    imgs.map(async (im) => {
+      const src = im.getAttribute('src') || '';
+      if (src && !src.startsWith('data:')) {
+        try {
+          const res = await fetch(src, { mode: 'cors' });
+          if (!res.ok) throw new Error('image');
+          const blob = await res.blob();
+          const data = await new Promise((ok, bad) => {
+            const r = new FileReader();
+            r.onload = () => ok(r.result);
+            r.onerror = bad;
+            r.readAsDataURL(blob);
+          });
+          im.setAttribute('src', data);
+        } catch {
+          /* keep the link: the browser still tries it */
+        }
+      }
+      try {
+        await im.decode(); // waits until the picture is drawn-ready (or fails, then the copy skips it)
+      } catch {
+        /* a picture that cannot load is left out */
+      }
+    })
+  );
+}
+
+async function capture(stage, y, height, width, totalH) {
+  await readyImages(stage);
   return html2canvas(stage, {
     scale: SHARPNESS,
     x: 0,

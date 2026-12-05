@@ -1,3 +1,4 @@
+
 /* মোবাইল Chrome নিজে থেকে লেখা বড় করে (text autosizing); তাতে input-এর লেখা বক্সের চেয়ে বড় হয়ে PDF-এ কেটে যেত।
    সব জায়গায় এটা বন্ধ রাখা হলো, তাই মোবাইল ও PC-তে লেখার মাপ একই থাকে। */
 html, body, .sheet, .sheet *, .print-multi, .print-multi * { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -663,11 +664,11 @@ select.langsel:focus-visible, select.sizesel:focus-visible, select.fontsel:focus
   break-inside: avoid;
   page-break-inside: avoid;
   counter-increment: qn;
-  /* room above the answer line, where the marks are written. The question text and the number start below it,
-     so the answer line sits exactly at the bottom of the question's first line. */
-  --qm-extra: .6em;
+  /* no empty room above the question: the number, the text and the marks box all start at the top edge.
+     (Kept as a variable so the spacing can still be tuned in one place.) */
+  --qm-extra: 0;
 }
-.qno { float: left; margin-right: 6px; margin-top: var(--qm-extra); font-weight: 700; white-space: nowrap; user-select: text; cursor: pointer; }
+.qno { float: left; margin-right: 6px; margin-top: calc(var(--qm-extra) - .2em); font-weight: 700; white-space: nowrap; user-select: text; cursor: pointer; }
 /* A heading line is picked for styling by the small box inside its left edge.
    The box sits inside the line (the line gets 22 px of side padding, so headings stay centred),
    because the sheet margin can be as small as 0.2 cm. */
@@ -766,13 +767,63 @@ select.langsel:focus-visible, select.sizesel:focus-visible, select.fontsel:focus
 /* a question / block that starts on a new page (screen only) */
 .blk.newpage { outline: 1px dashed #f59e0b; outline-offset: 3px; }
 .blk.newpage::after { content: 'নতুন পেজ'; position: absolute; right: 0; top: -14px; font-size: 11px; color: #b45309; background: #fffbeb; padding: 0 4px; border-radius: 4px; }
+/* the small "+" at the top-left corner of every question box, just above the box: opens the question bank.
+   Screen only: it is not printed or put into the PDF. */
+.blk.q::before {
+  content: '+';
+  position: absolute;
+  left: 0;
+  top: -15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  padding: 0;
+  margin: 0;
+  font-family: system-ui, -apple-system, sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1;
+  color: #0f766e;
+  background: #fff;
+  border: 1px solid #0f766e;
+  border-radius: 50%;
+  box-sizing: border-box;
+  cursor: pointer;
+  opacity: .6;
+  user-select: none;
+  z-index: 3;
+  transition: opacity .15s, background .15s;
+}
+
+@media (max-width: 760px) {
+  .blk.q::before {
+    top: -24px;
+    left: 0;
+    width: 24px;
+    height: 24px;
+    min-width: 24px;
+    min-height: 24px;
+    font-size: 17px;
+    line-height: 1;
+    box-shadow: 0 0 0 1px rgba(15, 118, 110, 0.35);
+  }
+}
+
+/* hovering the box lights its plus up */
+.blk.q:hover::before { opacity: 1; background: #ccfbf1; }
+@media print { .blk.q::before { display: none; } }
+.pdf-stage .blk.q::before { display: none; }
 .dropmark { position: fixed; width: 2px; background: var(--accent); pointer-events: none; z-index: 60; border-radius: 1px; }
 
 /* table: cells picked with the mouse, and the resize cursor on the cell edges */
 .host table.t td.csel, .host table.t th.csel { background: rgba(37, 99, 235, .18); }
 .pm[data-grip="col"] td, .pm[data-grip="col"] th { cursor: col-resize; }
 .pm[data-grip="row"] td, .pm[data-grip="row"] th { cursor: row-resize; }
-.qno::before { content: counter(qn, bengali) "।"; }
+.qno::before { content: counter(qn, bengali) "।\00a0"; }
 /* the hint of an empty question sits on the first line, right after the number (not above it) */
 .q > .qbody.empty::before { left: 1.5em; top: var(--qm-extra); }
 .sheet.lang-en .qno::before { content: counter(qn, decimal) "."; }
@@ -782,48 +833,125 @@ select.langsel:focus-visible, select.sizesel:focus-visible, select.fontsel:focus
 .q > .qbody { padding-left: 0.5cm; padding-top: var(--qm-extra); }
 /* the body's top line starts at the top of the question, so the marks box sits inside the body's box */
 .q > .qbody > :first-child { margin-top: 0; }
-.qmark { margin-top: var(--qm-extra); position: relative; z-index: 2; /* the body box is positioned and would otherwise cover the marks box */ }
-.qmark {
-  float: right;
-  margin-left: 4px;
-  margin-right: 2px;
-  width: 5em;
-  max-width: 22%;
+/* ---------- নম্বরের বক্স (মার্ক) ----------
+   প্রশ্নের প্রথম লাইনের ডানে, একটি ছোট ফ্রেমে (যেমন [ ১০ ])। উপরে-নিচে প্রশ্নের লেখার সাথে এক লাইনে থাকে।
+   প্রশ্নের লেখা বক্সের বাঁ পাশে ঘেঁষে যায়, নিচের লাইনগুলো পূর্ণ প্রস্থে। */
+/* প্রশ্নের প্রথম লাইনের ডানে একটি নির্দিষ্ট ঘর: নম্বর ঘরের ভেতরে ডানে সাজানো থাকে।
+   লেখা এই ঘরের নিচে যায় না, কারণ প্রশ্নের লেখার ডান পাশে জায়গা রাখা হয়েছে। */
+.q > .qmark {
+  position: absolute;
+  right: 0;
+  top: 0;
+  z-index: 2; /* the text box below is positioned and would otherwise cover this box */
+  width: 3em;
+  height: calc(var(--lh, 1.7) * 1em);
+  line-height: calc(var(--lh, 1.7) * 1em);
+  margin: 0;
+  padding: 0;
   box-sizing: border-box;
   text-align: right;
   border: 0;
-  border-bottom: 1px dashed #94a3b8;
+  border-radius: 0;
   background: transparent;
-  color: #000; /* the paper's own text colour */
+  color: #000;
   outline: none;
-
-  /* ---- ধাপ ১: লেখা ----
-     inherit না করে সরাসরি paper-এর ফন্ট ও সাইজ (sheet-এর CSS variable --ff, --fs) নেওয়া হয়েছে।
-     shorthand ব্যবহার হয়নি, তাই line-height নিচে আলাদা করে সেট করা যায় এবং reset হয় না। */
   font-family: var(--ff, "SutonnyOMJ", "Nikosh", "Noto Sans Bengali", sans-serif);
   font-size: var(--fs, 16px);
   font-style: normal;
-  font-variant: normal;
-  font-stretch: normal;
+  font-weight: 400;
   letter-spacing: normal;
   word-spacing: normal;
-  font-weight: 400; /* marks are normal weight unless the teacher makes them bold */
-  line-height: calc(var(--lh, 1.7) * 1em);
-
-  /* ---- ধাপ ২: input box ----
-     box শুরু হয় প্রশ্নের প্রথম লাইনের উপর থেকে (margin-top = --qm-extra), ঠিক যেখানে প্রশ্নের লেখা শুরু।
-     তাই মানের লেখা আর প্রশ্নের লেখা একই লাইনে থাকে, জায়গা কম হলেও উপরে ওঠে না। */
-  /* মোবাইল PDF-এ নম্বরের লেখা নিচে কেটে যেত (box-এর ভেতরের অংশ ছাঁটা হয়)।
-     তাই box ০.৮em লম্বা করা হলো, লেখা আগের জায়গাতেই থাকে (top: -.4em), আর নিচের মার্জিন দিয়ে লেআউট আগের মতোই রাখা হলো। */
-  height: calc(var(--lh, 1.7) * 1em + .8em + 1px);
-  margin-top: var(--qm-extra);
-  margin-bottom: -.8em;
-  top: -.4em;
-  padding: 0;
-  overflow: visible;
 }
-.qmark:focus { background: rgba(37, 99, 235, .08); border-bottom-color: var(--accent); }
-.qmark::placeholder { color: #94a3b8; font-weight: 400; }
+/* প্রশ্নের লেখা নম্বর-ঘরের নিচে যাবে না (ডান পাশে জায়গা সংরক্ষিত) */
+.q > .qbody { padding-right: 3.4em; }
+.q > .qmark:focus { background: rgba(37, 99, 235, .08); }
+.q > .qmark::placeholder { color: #94a3b8; }
+.q > .qbody > :first-child { padding-right: 0; }
+/* নম্বরের পর লেখা সরাসরি শুরু হয় (নম্বর ভাসা, কোনো বাড়তি ফাঁকা জায়গা নেই) */
+.q > .qno { width: auto; margin-right: 6px; }
+.q > .qbody { padding-left: 0; }
+.q > .qbody.empty::before { left: 1.6em; top: var(--qm-extra); }
+.q > .qbody p { margin: 0 0 .15em; }
+
+
+
+/* ---------- প্রশ্ন-বক্সের চূড়ান্ত লেআউট (উপরের নিয়মগুলোকে বাতিল করে) ----------
+   ১। লেখা ........................  [নম্বর]      ← নম্বর ও নম্বর-ঘর সবসময় প্রথম লাইনে
+      পরের লাইনগুলো ঠিক প্রশ্নের লেখার শুরু থেকে (ঝুলন্ত ইন্ডেন্ট), ডানে পূর্ণ প্রস্থ
+   নম্বর একটি নির্দিষ্ট ঘরে (১.৬ em) থাকে, তাই লেখা নম্বরের পরপরই শুরু হয় — ফাঁকা জায়গা থাকে না।
+   নম্বর-ঘর ডানে ফ্লোট করে, তাই শুধু প্রথম লাইনের পাশে বসে; নিচের লাইনে লেখা পূর্ণ প্রস্থে যায়। */
+.blk.q { display: flow-root; } /* the box holds its floats (number and marks), so the next question starts below */
+.q > .qno {
+  float: left;
+  width: 1.6em;
+  margin: 0;
+  margin-top: calc(var(--qm-extra) - .2em);
+  white-space: nowrap;
+}
+.q > .qmark {
+  float: right;
+  position: static;
+  z-index: auto;
+  width: 6em; /* "১০" বা "১×১০ = ১০" দুটোই ধরে */
+  height: calc(var(--lh, 1.7) * 1em);
+  line-height: calc(var(--lh, 1.7) * 1em);
+  margin: var(--qm-extra) 0 0 .6em;
+}
+.q > .qbody {
+  margin-left: 1.6em;
+  padding: var(--qm-extra) 0 0 0;
+  min-width: 0;
+}
+.q > .qbody > :first-child { padding-right: 0; }
+.q > .qbody.empty::before { left: 0; top: var(--qm-extra); }
+
+/* ---------- নম্বর-ঘর (চূড়ান্ত): প্রশ্নের প্রথম লাইনের উপর থেকে, লেখার মতো ফন্ট ও সাইজে;
+   ফাঁকা থাকলে _______ দাগ। দাগটি ডানে সামান্য বাইরে যেতে পারে, তাই প্রশ্নের লেখা নড়ে না। */
+.q > .qmark {
+  /* ফ্লোট ডানে, পেজের মার্জিনের ভেতরে: দাগ প্রথম লাইনের উপর থেকে শুরু হয় এবং প্রশ্নের লেখা তার নিচে যায় না */
+  float: right;
+  position: static;
+  z-index: auto;
+  margin: 0 0 0 .6em;
+  width: 5em;
+  /* বক্সের উচ্চতা = প্রশ্নের এক লাইনের উচ্চতা, একই ফন্ট ও একই line-height: তাই লেখা ও দাগ একই লাইনে বসে */
+  height: calc(var(--lh, 1.7) * var(--fs, 16px));
+  padding: 0;
+  line-height: calc(var(--lh, 1.7) * var(--fs, 16px));
+  font-size: var(--fs, 16px);
+  font-family: var(--ff, "SutonnyOMJ", "Nikosh", "Noto Sans Bengali", sans-serif);
+  text-align: right;
+  color: #000;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  box-sizing: border-box;
+}
+.q > .qmark::placeholder { color: #000; opacity: 1; letter-spacing: 0; }
+.q > .qmark:focus { background: rgba(37, 99, 235, .08); }
+/* ---------- শেষ নিয়ম: নম্বর-ঘরের জায়গা সবসময় সংরক্ষিত, প্রশ্ন পৃষ্ঠার মার্জিনের ভেতরে থাকে ---------- */
+/* নম্বর-ঘর প্রথম লাইনের ডানে একটি নির্দিষ্ট জায়গা নেয়: সেখানে কখনো প্রশ্নের লেখা যায় না (লেখা নম্বরের আগে থামে) */
+.q > .qmark {
+  position: static;
+  float: right;
+  top: auto;
+  right: auto;
+  z-index: auto;
+  width: 6em;
+  margin: var(--qm-extra) 0 0 .6em;
+  height: calc(var(--lh, 1.7) * var(--fs, 16px));
+  line-height: calc(var(--lh, 1.7) * var(--fs, 16px));
+}
+/* ফাঁকা নম্বর-ঘরের দাগ হালকা, যাতে বেশি চোখে না পড়ে */
+.q > .qmark::placeholder { color: #c4cad3; }
+/* প্রশ্নের লেখা: মার্জিনের ভেতরে (প্রস্থ = বাকি জায়গা; নম্বরের পর থেকে শুরু, ডানে পৃষ্ঠার সীমা ছাড়ায় না) */
+.q > .qbody { width: auto; margin-left: 1.6em; padding-right: 0; }
+.q > .qbody { min-width: 0; max-width: 100%; }
+/* নম্বরের পর লেখা আরও কাছে: নম্বরের ঘর ১.৩ em (১। এর জন্য যথেষ্ট, ফাঁকা কম) */
+.q > .qno { width: 1.6em; margin-right: 0; }
+/* নম্বর-ঘর লেখার বক্সের উপরে থাকে, যাতে ক্লিক করে লেখা ও সিলেক্ট করা যায় */
+.q > .qmark { position: relative; z-index: 2; }
 
 .sec { margin: 12px 0 4px; break-after: avoid; }
 .sec .host { text-align: center; font-weight: 700; text-decoration: underline; }
@@ -855,6 +983,8 @@ select.langsel:focus-visible, select.sizesel:focus-visible, select.fontsel:focus
 /* tables */
 .host table.t { border-collapse: collapse; table-layout: fixed; width: 100%; margin: 6px 0; font-size: .92em; }
 .host table.t th, .host table.t td { border: 1px solid #000; padding: 3px 7px; vertical-align: middle !important; min-width: 2em; word-break: break-word; }
+.q > .qbody table.t { width: 85%; max-width: 85%; margin: 4px auto; table-layout: fixed; }
+.q > .qbody table.t th, .q > .qbody table.t td { overflow-wrap: anywhere; word-break: break-word; border: 1px solid #000 !important; }
 .host table.t th { font-weight: 700; background: #f3f4f6; text-align: center; }
 
 
@@ -1113,7 +1243,7 @@ body {
   .host { background: none !important; box-shadow: none !important; }
   .host.empty::before { display: none; }
   .hdr > .line.empty::after { display: none; }
-  .mrow .val, .qmark { border-bottom: 0 !important; }
+  .mrow .val { border-bottom: 0 !important; }
   .qmark:placeholder-shown { visibility: hidden; }
   .mi:hover { background: none; }
   .cols { column-rule: 1px solid #94a3b8; }
@@ -1400,6 +1530,9 @@ body {
 
 /* ================= equation (সমীকরণ): fractions, roots, brackets, powers inside one another ================= */
 .mi-ex { display: inline-block; vertical-align: middle; }
+.q > .qbody .mi.kx { display: inline-block; max-width: 100%; overflow-wrap: anywhere; vertical-align: middle; }
+.q > .qbody .mi.kx .katex { font-size: 1em; }
+.q > .qbody .mi.kx .katex, .q > .qbody .mi.kx .katex .text { font-family: inherit !important; font-style: normal !important; }
 .mx-row { display: inline-flex; align-items: center; white-space: pre; line-height: 1.2; }
 .mx-t { white-space: pre; }
 .mx-empty { opacity: .6; }
@@ -1460,10 +1593,10 @@ body {
    বাংলা ফন্টের স্বরচিহ্ন বক্সের বাইরে যায় বলে PDF-এ নিচের অংশ কাটত। বাংলা লিখলেও বক্স কাজ করবে। */
 input.qmark,
 .pdf-stage input.qmark {
-  font-family: Arial, "Liberation Sans", Helvetica, sans-serif !important;
+  font-family: var(--ff, "SutonnyOMJ", "Nikosh", "Noto Sans Bengali", sans-serif) !important; /* প্রশ্নের লেখার মতো ফন্ট */
   direction: ltr;
   unicode-bidi: isolate;
-  line-height: 1.4;
+  line-height: inherit;
 }
 
 /* ক / খ সেট: হেডারের উপরে ডানে, ক্লাসের মতো (বর্ডার ছাড়া) */
@@ -1557,3 +1690,147 @@ body:has(.hdr[data-sheet="1"]) .sheet-btn { background: var(--accent-soft); bord
 /* বিষয়/শ্রেণি ও সময়/পূর্ণমান লাইনের মাঝে এই লাইনটি বসে (গ্রিডের দ্বিতীয় সারি) */
 .meta.has-ans .mright .mrow,
 .meta.has-ans .mleft .mrow:nth-child(3) { grid-row: 3; }
+/* সারিবদ্ধ আইকন বাটন (বামে / মাঝে / ডানে): ছোট, শুধু আইকন; ফোনে আরও ছোট */
+.align-row { gap: 4px; padding: 3px 5px; }
+.align-row .tbtn { min-width: 32px; min-height: 30px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; }
+.align-row .tbtn svg { display: block; }
+@media (max-width: 760px) {
+  .align-row { gap: 3px; padding: 2px 4px; }
+  .align-row .tbtn { min-width: 28px; min-height: 26px; padding: 0 4px; }
+  .align-row .tbtn svg { width: 15px; height: 15px; }
+}
+
+/* ================= Fixes: Vertical Centering, Alignment & Sub-question Points ================= */
+@counter-style bn-letter {
+  system: alphabetic;
+  symbols: "ক" "খ" "গ" "ঘ" "ঙ" "চ" "ছ" "জ" "ঝ" "ঞ" "ট" "ঠ" "ড" "ঢ" "ণ" "ত" "থ" "দ" "ধ" "ন" "প" "ফ" "ব" "ভ" "ম" "য" "র" "ল" "শ" "ষ" "স" "হ";
+}
+
+/* 1. Vertical centering inside বিভাগ (.sec) and লেখা (.note) boxes */
+.sec,
+.note {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.sec > .host,
+.note > .host {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 1.9em;
+  width: 100%;
+}
+.sec > .host > p,
+.note > .host > p {
+  margin: 0;
+}
+
+/* 2. Left / Center / Right alignment support for বিভাগ (.sec), লেখা (.note), and প্রশ্ন (.q) */
+.blk[data-align="left"] > .host,
+.blk[data-align="left"] > .host *,
+.blk[data-align="left"] > .qbody,
+.blk[data-align="left"] > .qbody *,
+.blk[style*="text-align: left"] > .host,
+.blk[style*="text-align: left"] > .host *,
+.blk[style*="text-align:left"] > .host,
+.blk[style*="text-align:left"] > .host * {
+  text-align: left !important;
+}
+.blk[data-align="center"] > .host,
+.blk[data-align="center"] > .host *,
+.blk[data-align="center"] > .qbody,
+.blk[data-align="center"] > .qbody *,
+.blk[style*="text-align: center"] > .host,
+.blk[style*="text-align: center"] > .host *,
+.blk[style*="text-align:center"] > .host,
+.blk[style*="text-align:center"] > .host * {
+  text-align: center !important;
+}
+.blk[data-align="right"] > .host,
+.blk[data-align="right"] > .host *,
+.blk[data-align="right"] > .qbody,
+.blk[data-align="right"] > .qbody *,
+.blk[style*="text-align: right"] > .host,
+.blk[style*="text-align: right"] > .host *,
+.blk[style*="text-align:right"] > .host,
+.blk[style*="text-align:right"] > .host * {
+  text-align: right !important;
+}
+
+/* 3. Sub-question points (ক., খ., গ. and (ক), (খ), (গ)...) rendered via ::before using bn-letter counter */
+.host ol.ol-bn,
+.host ol.ol-mcq-bn,
+.host ol.ol-en,
+.host ol.ol-mcq-en,
+.host ol[data-kind="cq-bn"] {
+  list-style: none !important;
+  padding-left: 0;
+  counter-reset: subq;
+}
+.host ol.ol-bn > li,
+.host ol.ol-mcq-bn > li,
+.host ol.ol-en > li,
+.host ol.ol-mcq-en > li,
+.host ol[data-kind="cq-bn"] > li {
+  counter-increment: subq;
+  position: relative;
+  padding-left: 1.40em;
+}
+.host ol.ol-bn > li::before {
+  content: counter(subq, bn-letter) ". ";
+  position: absolute;
+  left: 0;
+}
+.host ol.ol-mcq-bn > li::before,
+.host ol[data-kind="cq-bn"] > li::before {
+  content: "(" counter(subq, bn-letter) ") ";
+  position: absolute;
+  left: 0;
+}
+.host ol.ol-en > li::before {
+  content: counter(subq, lower-alpha) ". ";
+  position: absolute;
+  left: 0;
+}
+.host ol.ol-mcq-en > li::before {
+  content: "(" counter(subq, lower-alpha) ") ";
+  position: absolute;
+  left: 0;
+}
+.pdf-stage ol.pdf-ol-flat > li::before {
+  display: none !important;
+  content: none !important;
+}
+/* OMR/MCQ শিরোনামের লেখাকে বক্সের মধ্যে উল্লম্ব ও অনুভূমিকভাবে মাঝখানে রাখা */
+.host.line.omr-title {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.9em;
+  text-align: center;
+}
+.host.line.omr-title.empty,
+.sec > .host.empty,
+.note > .host.empty {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.host.line.omr-title.empty::before,
+.sec > .host.empty::before,
+.note > .host.empty::before {
+  content: attr(data-ph-show) !important;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+  white-space: normal;
+  overflow: visible;
+}

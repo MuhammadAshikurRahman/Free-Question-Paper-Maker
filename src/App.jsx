@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { exportPdf, estimateCopyPercent } from './pdfExport';
+import { printInBrowser } from './browserPrint';
 import { Core, toBn, toAscii, SHAPES, plainMath } from './editor.js';
 import { blankDoc, sampleDoc } from './templates.js';
 import { getPapers, putPapers, newId, fmtDate, papersFile, readPapersFile, saveBlob, getSchoolTpl, setSchoolTpl, canSharePdf, getPrintOpts, setPrintOpts } from './papers.js';
 import { Btn, Menu, Modal, MathPreview, Group } from './ui.jsx';
 import { Icon } from './icons.jsx';
+import { QuestionBank } from './questionBank.jsx';
 import { exprHTML, exprHasContent, exprGuide } from './mathExpr.js';
+import { TexPanel } from './TexPanel.jsx';
 
 const LS = {
   get(k) {
@@ -86,6 +89,19 @@ const pref = (setter, key, value) => {
   setter(value);
   LS.set(key, String(value));
 };
+
+// সারিবদ্ধ করার আইকন (বামে / মাঝে / ডানে): তিনটি দাগ
+function AlignIcon({ kind }) {
+  const widths = [14, 10, 14];
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true" focusable="false">
+      {widths.map((w, i) => {
+        const x = kind === 'left' ? 2 : kind === 'right' ? 16 - w : (18 - w) / 2;
+        return <rect key={i} x={x} y={3 + i * 4} width={w} height="2" rx="1" fill="currentColor" />;
+      })}
+    </svg>
+  );
+}
 
 export default function App() {
   const rootRef = useRef(null);
@@ -176,7 +192,6 @@ export default function App() {
       root.style.removeProperty('--vvh');
     };
   }, []);
-  const [preview, setPreview] = useState(null); // the made PDF, shown before it is downloaded: { url }
 
   const [lang, setLang] = useState(() => LS.get('qgen-lang') || 'bn');
   const [st, setSt] = useState({});
@@ -269,12 +284,21 @@ export default function App() {
       onState: setSt,
       onStats: setStats,
       onNotice: setNotice,
+      // the "+" at the top-left of a question box: the bank opens, and the picked questions go under that box
+      // a question that came from the bank, or an empty question box: the bank opens in "replace" mode,
+      // so the chosen question goes INTO this box (same place), not under it
+      onBankAdd: (blk) => {
+        const body = blk.querySelector('.qbody');
+        const empty = !(body && body.textContent.trim()) && !(body && body.querySelector('img'));
+        setDlg({ type: 'bank', anchor: blk, replace: !!blk.dataset.bank || empty });
+      },
       onMathEdit: (el) =>
         setDlg({
           type: 'math',
           el,
           init: {
-            kind: el.dataset.kind || 'frac',
+            kind: el.dataset.kind === 'kx' ? 'tex' : el.dataset.kind || 'frac',
+            tex: el.dataset.tex || '',
             whole: el.dataset.whole || '',
             num: el.dataset.num || '',
             den: el.dataset.den || '',
@@ -475,37 +499,23 @@ export default function App() {
     const base = [subject, cls].filter(Boolean).join('-').replace(/[\\/:*?"<>|]/g, '') || 'question-paper';
     return `${base}.pdf`;
   };
-  const doPrint = useCallback(async (copies = 1, stack = false) => {
+  // PDF = ব্রাউজারের প্রিন্ট (প্রিভিউ ও "Save as PDF" ব্রাউজারের প্রিন্ট ডায়ালগে)
+  const doPrint = useCallback((copies = 1, stack = false) => {
     const stacked = copies === 2 && stack;
     setPrintCopies(copies);
     setPrintStack(stacked);
     setDlg(null);
-    setBusy(true);
-    try {
-      await new Promise((r) => setTimeout(r, 150)); // the dialog closes and the editor settles first
-      core() && core().flush();
-      const { orient: o, margins: m } = layoutRef.current;
-      const pdf = await exportPdf({
-        sheet: sheetRef.current,
-        host: printMultiRef.current,
-        landscape: o === 'landscape',
-        margins: m,
-        copies,
-        stacked,
-        print: getPrintOpts(),
-      });
-      const blob = pdf.output('blob');
-      const url = URL.createObjectURL(blob);
-      setPreview((old) => {
-        if (old) URL.revokeObjectURL(old.url);
-        return { url, name: pdfFileName(), blob };
-      });
-    } catch (e) {
-      console.error(e);
-      window.alert('PDF বানাতে সমস্যা হয়েছে। আবার চেষ্টা করুন।');
-    } finally {
-      setBusy(false);
-    }
+    core() && core().flush();
+    const { orient: o, margins: m } = layoutRef.current;
+    printInBrowser({
+      sheet: sheetRef.current,
+      landscape: o === 'landscape',
+      margins: m,
+      copies,
+      stacked,
+      print: getPrintOpts(),
+      title: pdfFileName().replace(/\.pdf$/, ''), // the saved file's name: class and subject
+    });
   }, []);
 
   // how big each copy will print (for the warning in the print dialog)
@@ -520,32 +530,6 @@ export default function App() {
       }),
     [],
   );
-
-  const closePreview = () => setPreview((old) => {
-    if (old) URL.revokeObjectURL(old.url);
-    return null;
-  });
-  const downloadPreview = () => {
-    if (!preview) return;
-    const a = document.createElement('a');
-    a.href = preview.url;
-    a.download = preview.name || 'question-paper.pdf';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-  };
-
-  // the PDF in the preview goes to the phone's share sheet (WhatsApp, Messenger ...). Only on a phone or a browser that shares files.
-  const sharePreview = async () => {
-    if (!preview || !preview.blob) return;
-    const file = new File([preview.blob], preview.name || 'question-paper.pdf', { type: 'application/pdf' });
-    try {
-      await navigator.share({ files: [file], title: preview.name || 'প্রশ্নপত্র' });
-    } catch (e) {
-      if (e && e.name === 'AbortError') return; // the person closed the share menu
-      window.alert('শেয়ার করা যায়নি। "PDF ডাউনলোড" চাপুন, তারপর ফাইলটি WhatsApp বা Messenger-এ পাঠান।');
-    }
-  };
 
   // open a saved paper in the editor (its own text, and its language)
   const openPaper = (rec) => {
@@ -672,7 +656,10 @@ export default function App() {
   const autoClose = (e) => {
     if (window.innerWidth < 1180 && e.target.closest('.tile') && !e.target.closest('.menu')) setSide(false);
   };
-  const hasCtx = !!(st.blk || st.tbox || st.img || st.math || st.inTable || st.hdr);
+  // the action row and the question's own highlight go together: both only while the teacher works in the paper
+  const hasCtx =
+    !!(st.inPaper || st.img) &&
+    !!(st.blk || st.tbox || st.img || st.math || st.inTable || st.hdr);
 
   return (
     <div className={`app ${side ? 'side-open' : 'side-rail'}`}>
@@ -773,7 +760,7 @@ export default function App() {
                 <Icon name="note" />
                 <span>লেখা</span>
               </Btn>
-              <Menu label={<><Icon name="list" /><span>ক. খ. গ.</span></>} title="উপ-প্রশ্ন বা MCQ অপশন">
+              <Menu stay label={<><Icon name="list" /><span>ক. খ. গ.</span></>} title="উপ-প্রশ্ন বা MCQ অপশন">
                 {(close) => (
                   <>
                     <div className="menu-hint">প্রশ্নের ভেতরে ক্লিক করে বাছুন। আবার বাছলে বন্ধ হবে।</div>
@@ -782,6 +769,9 @@ export default function App() {
                         key={k}
                         type="button"
                         className="menu-item"
+                        // the style the caret's list already has stays marked; choosing it again takes the list away
+                        style={st.subKind === k ? { background: 'var(--accent-soft)', fontWeight: 700 } : undefined}
+                        onMouseDown={(e) => e.preventDefault()}
                         onClick={() => {
                           core().subList(k);
                           close();
@@ -794,13 +784,35 @@ export default function App() {
                   </>
                 )}
               </Menu>
+              <Menu label={<><Icon name="list" /><span>অপশন কলাম</span></>} title="অপশনের তালিকা ১ কলাম না ২ কলামে">
+                {(close) => (
+                  <>
+                    <div className="menu-hint">যে অপশনের তালিকায় ক্লিক করবেন, সেটি এই কলাম-সংখ্যায় সাজবে।</div>
+                    {[1, 2].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        className="menu-item"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          core().olCols(n);
+                          close();
+                        }}
+                      >
+                        <b>{n === 1 ? '১ কলাম' : '২ কলাম'}</b>
+                        <small>{n === 1 ? 'উপর-নিচে এক সারিতে' : 'বাঁ-ডান, দুই কলামে'}</small>
+                      </button>
+                    ))}
+                  </>
+                )}
+              </Menu>
             </div>
             <div className="sub">গণিত ও চিহ্ন</div>
             <div className="tiles c2">
               <Btn
                 className="tile"
                 title="ভগ্নাংশ বা বর্গমূল"
-                onClick={() => setDlg({ type: 'math', el: null, init: { kind: 'plain', whole: '', num: '', den: '', val: '' } })}
+                onClick={() => setDlg({ type: 'math', el: null, init: { kind: 'tex', tex: '', whole: '', num: '', den: '', val: '' } })}
               >
                 <Icon name="fraction" />
                 <span>ভগ্নাংশ / √</span>
@@ -1196,6 +1208,37 @@ export default function App() {
                 <Btn title="নিচের ফাঁক বাড়ান" onClick={() => core().spaceBlock('bottom', 4)}>নিচে +</Btn>
               </div>
             )}
+            {st.blk && ['q', 'sec', 'note'].includes(st.blk) && (
+              <div className="ctx-row align-row" role="group" aria-label="লেখা সারিবদ্ধ করুন">
+                {['left', 'center', 'right'].map((dir) => (
+                  <Btn
+                    key={dir}
+                    title={dir === 'left' ? 'বামে সাজান' : dir === 'center' ? 'মাঝখানে সাজান' : 'ডানে সাজান'}
+                    onClick={() => {
+                      const sel = window.getSelection();
+                      const node = (sel && sel.anchorNode) || document.activeElement;
+                      const el = node instanceof Element ? node : node?.parentElement;
+                      const blk = el?.closest?.('.blk');
+                      if (core()?.alignBlock) core().alignBlock(dir);
+                      if (blk) {
+                        blk.setAttribute('data-align', dir);
+                        blk.style.textAlign = dir;
+                        const target = blk.querySelector('.qbody, .host');
+                        if (target) {
+                          target.style.textAlign = dir;
+                          target.querySelectorAll('p, div, ol, ul').forEach((ch) => {
+                            ch.style.textAlign = dir;
+                          });
+                        }
+                        if (core()?.flush) core().flush();
+                      }
+                    }}
+                  >
+                    <AlignIcon kind={dir} />
+                  </Btn>
+                ))}
+              </div>
+            )}
             {st.tbox && (
               <div className="ctx-row">
                 <span className="tb-label">টেক্সট বক্স:</span>
@@ -1377,7 +1420,10 @@ export default function App() {
             const target = dlg.el;
             setDlg(null);
             setTimeout(() => {
-              if (target) core().replaceMath(target, a);
+              if (a.kind === 'tex') {
+                if (target && target.isConnected) core().replaceTex(target, a.tex);
+                else core().insertTex(a.tex);
+              } else if (target) core().replaceMath(target, a);
               else core().insertMath(a);
             }, 0);
           }}
@@ -1417,6 +1463,18 @@ export default function App() {
           }}
         />
       )}
+      {dlg && dlg.type === 'bank' && (
+        <QuestionBank
+          onClose={() => setDlg(null)}
+          replace={!!dlg.replace}
+          currentKey={dlg.replace && dlg.anchor ? dlg.anchor.dataset.bank || '' : ''}
+          onAdd={(items) => {
+            if (dlg.replace) core().replaceBankBlock(dlg.anchor, items[0]);
+            else core().addBankBlocks(items, dlg.anchor);
+            setDlg(null);
+          }}
+        />
+      )}
       {dlg && dlg.type === 'omr' && (
         <OmrDialog
           onClose={() => setDlg(null)}
@@ -1425,33 +1483,6 @@ export default function App() {
             setDlg(null);
           }}
         />
-      )}
-      {preview && (
-        <Modal
-          title="PDF প্রিভিউ"
-          onClose={closePreview}
-          actions={
-            <>
-              <button type="button" className="tbtn" onClick={closePreview}>বন্ধ</button>
-              {canSharePdf() ? (
-                <>
-                  <button className="tbtn" onClick={downloadPreview}>PDF ডাউনলোড</button>
-                  <button className="tbtn primary icon-only" onClick={sharePreview} title="WhatsApp বা Messenger-এ শেয়ার" aria-label="WhatsApp বা Messenger-এ শেয়ার"><Icon name="share" /></button>
-                </>
-              ) : (
-                <button className="tbtn primary" onClick={downloadPreview}>PDF ডাউনলোড</button>
-              )}
-            </>
-          }
-        >
-          <iframe className="pdf-preview" src={preview.url} title="PDF প্রিভিউ" />
-          {canSharePdf() ? (
-            <p className="pdf-preview-hint">শেয়ার চাপলে ফোনের শেয়ার মেনু খুলবে। সেখান থেকে WhatsApp বা Messenger বাছুন।</p>
-          ) : (
-            <p className="pdf-preview-hint">এই ব্রাউজারে সরাসরি শেয়ার নেই। "PDF ডাউনলোড" চাপুন, তারপর ফাইলটি WhatsApp বা Messenger-এ পাঠান।</p>
-          )}
-          <p className="pdf-preview-hint">প্রিভিউ না দেখা গেলে "PDF ডাউনলোড" চাপুন, তারপর ফাইলটি খুলুন।</p>
-        </Modal>
       )}
     </div>
   );
@@ -1627,21 +1658,6 @@ function ExprBox({ src, setSrc, onEnter }) {
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) onEnter();
         }}
       />
-      <div className="math-box">
-        <span className="muted">প্রিভিউ:</span>
-        <div className="expr-prev">
-          <span className="mi mi-ex" dangerouslySetInnerHTML={{ __html: exprHTML(src, true) }} />
-        </div>
-      </div>
-      {guide.length > 0 && (
-        <ul className="expr-guide">
-          {guide.map((g) => (
-            <li key={g.key}>
-              <b>{g.sym}</b> — {g.text}
-            </li>
-          ))}
-        </ul>
-      )}
       <p className="muted">
         ঘরের ভেতরে আবার ঘর বসানো যায়: যেমন ভগ্নাংশের লবে বন্ধনী, বন্ধনীর ভেতরে আরেকটি ভগ্নাংশ, পুরোটার ওপরে মূল। প্রথমে লেখা সিলেক্ট করে বোতাম চাপলে সেই লেখা ঘরের ভেতরে ঢুকে যায়।
         ঘাত একাধিক চিহ্নের হলে <b>{'{ }'}</b> এর ভেতরে লিখুন, যেমন <b>x^{'{n+1}'}</b>। ছোট ঘাত শুধু অঙ্ক হলে সোজা <b>x^10</b> লিখলেই হয়।
@@ -1666,6 +1682,7 @@ function MathDialog({ init, editing, onClose, onApply }) {
   const [den, setDen] = useState(init.den);
   const [val, setVal] = useState(init.val);
   const [src, setSrc] = useState(init.src || ''); // equation text (kind 'expr')
+  const [tex, setTex] = useState(init.tex || ''); // LaTeX equation (kind 'tex')
   // underbar: one text box per line (the bar goes under the last line)
   const [rows, setRows] = useState(() =>
     (init.kind === 'ubar' || init.kind === 'acc') && init.val ? String(init.val).split('\n') : ['', '', '']
@@ -1702,7 +1719,9 @@ function MathDialog({ init, editing, onClose, onApply }) {
   };
   // 'plain' (সাধারণ) is the default: nothing can be inserted until a kind is chosen
   const ok =
-    kind === 'frac'
+    kind === 'tex'
+      ? tex.trim() !== ''
+      : kind === 'frac'
       ? plainMath(num) && plainMath(den)
       : kind === 'sqrt'
         ? plainMath(val)
@@ -1711,7 +1730,8 @@ function MathDialog({ init, editing, onClose, onApply }) {
           : kind === 'expr'
             ? exprHasContent(src)
             : false;
-  const submit = () => ok && onApply({ ...a, num, den, val: kind === 'ubar' ? a.val : val, whole });
+  const submit = () =>
+    ok && onApply({ ...a, num, den, val: kind === 'ubar' ? a.val : val, whole, tex: tex.trim() });
 
   // superscript / subscript / normal on the field the teacher is in
   const style = (cmd) => {
@@ -1732,7 +1752,11 @@ function MathDialog({ init, editing, onClose, onApply }) {
 
   return (
     <Modal
-      title={kind === 'expr' ? (editing ? 'সমীকরণ পরিবর্তন' : 'সমীকরণ বানান') : editing ? 'ভগ্নাংশ / মূল পরিবর্তন' : 'ভগ্নাংশ / বর্গমূল যোগ করুন'}
+      title={
+        kind === 'tex'
+          ? editing ? 'সমীকরণ পরিবর্তন' : 'সমীকরণ যোগ করুন'
+          : kind === 'expr' ? (editing ? 'সমীকরণ পরিবর্তন' : 'সমীকরণ বানান') : editing ? 'ভগ্নাংশ / মূল পরিবর্তন' : 'ভগ্নাংশ / বর্গমূল যোগ করুন'
+      }
       onClose={onClose}
       actions={
         <>
@@ -1747,11 +1771,14 @@ function MathDialog({ init, editing, onClose, onApply }) {
         <label>
           ধরন বাছুন
           <select className="sizesel" value={kind} onChange={(e) => setKind(e.target.value)} style={{ width: '100%', marginTop: 4 }}>
-            <option value="plain">সাধারণ (এখনো কিছু বসবে না)</option>
-            <option value="expr">সমীকরণ (ভগ্নাংশ, মূল, বন্ধনী, ঘাত একসাথে)</option>
-            <option value="frac">ভগ্নাংশ</option>
-            <option value="sqrt">বর্গমূল √</option>
+            <option value="tex">সমীকরণ (গণিত ও বিজ্ঞান, সব চিহ্ন ও ছাঁচ)</option>
             <option value="ubar">নিচে দাগ (আন্ডারবার)</option>
+            {!['tex', 'ubar'].includes(kind) && (
+              // পুরনো সমীকরণ (ভগ্নাংশ/বর্গমূল/পুরনো সমীকরণ) খুললে শুধু তার ধরনটি দেখাবে
+              <option value={kind}>
+                {{ frac: 'ভগ্নাংশ', sqrt: 'বর্গমূল √', expr: 'সমীকরণ (পুরনো)', plain: 'সাধারণ' }[kind] || kind}
+              </option>
+            )}
           </select>
         </label>
       </div>
@@ -1760,7 +1787,7 @@ function MathDialog({ init, editing, onClose, onApply }) {
         <p className="muted">উপরের তালিকা থেকে সমীকরণ, ভগ্নাংশ বা বর্গমূল বাছুন। তারপর সেই ঘর খুলবে।</p>
       )}
 
-      {kind !== 'plain' && kind !== 'ubar' && kind !== 'expr' && (
+      {kind !== 'plain' && kind !== 'ubar' && kind !== 'expr' && kind !== 'tex' && (
         <div className="mathbar" onMouseDown={(e) => e.preventDefault()}>
           <span className="tb-label">লেখা কোথায়:</span>
           <Btn active={pos === 'normal'} title="সাধারণ লেখা (ঘাত বা নিচে নয়)" onClick={() => choose('normal', 'removeFormat')}>সাধারণ</Btn>
@@ -1768,6 +1795,8 @@ function MathDialog({ init, editing, onClose, onApply }) {
           <Btn active={pos === 'sub'} title="নিচের ছোট সংখ্যা (x₂)" onClick={() => choose('sub', 'subscript')}>x<sub>₂</sub> নিচে</Btn>
         </div>
       )}
+
+      {kind === 'tex' && <TexPanel tex={tex} setTex={setTex} />}
 
       {kind === 'expr' && <ExprBox src={src} setSrc={setSrc} onEnter={submit} />}
 
@@ -1859,18 +1888,7 @@ function MathDialog({ init, editing, onClose, onApply }) {
         </div>
       )}
 
-      {kind !== 'plain' && kind !== 'expr' && (
-        <>
-        <div className="math-box">
-          <span className="muted">প্রিভিউ:</span> <MathPreview a={a} />
-        </div>
-        <p className="muted">
-          {kind === 'ubar'
-            ? 'লাইনগুলো লিখে দাগ বসান। Enter চাপলে নতুন লাইন আসবে, যত লাইন দরকার। পরে বদলাতে চাইলে পেপারে ডাবল ক্লিক করুন।'
-            : 'ঘরে লিখে সংখ্যা সিলেক্ট করুন, তারপর “ঘাত” বা “নিচে” চাপুন। পরে বদলাতে চাইলে পেপারে ভগ্নাংশের ওপর ডাবল ক্লিক করুন। ভগ্নাংশের ভেতরে আবার ভগ্নাংশ, বন্ধনী বা মূল দরকার হলে ওপর থেকে “সমীকরণ” বাছুন।'}
-        </p>
-        </>
-      )}
+      {kind === 'ubar' && <p className="muted">প্রতি লাইনের পর Enter। সবচেয়ে নিচের লাইনের নিচে দাগ পড়বে।</p>}
     </Modal>
   );
 }
@@ -1886,7 +1904,7 @@ function CopySizeNote({ pct, normal }) {
     <div className="copy-note" role="status">
       {pct !== null && <b>প্রতি কপি আনুমানিক {pct}% আকারে বসবে।</b>}
       {verdict}
-      <small>লেখা কম থাকলে কপি স্বাভাবিক আকারে বসে। লেখা বেশি হলে কপি ছোট হয়ে যায়, অর্থাৎ ফন্ট ছোট হয়ে জুম আউটের মতো দেখায়।</small>
+      <small>লেখা কম থাকলে কপি স্বাভাবিক আকারে বসে। লেখা বেশি হলে কপিটি ছোট হয়ে তার ঘরের ভেতরে ধরে যায়।</small>
     </div>
   );
 }
@@ -2178,7 +2196,7 @@ function PrintDialog({ onClose, onPrint, onEstimate }) {
             className="tbtn primary"
             onClick={() => onPrint(copies, stack)}
           >
-            PDF / প্রিন্ট করুন
+            PDF
           </button>
         </>
       }
@@ -2204,18 +2222,24 @@ function PrintDialog({ onClose, onPrint, onEstimate }) {
           </div>
         </>
       )}
-      {copies > 1 && <CopySizeNote pct={pct} normal={normal} />}
+      {copies > 1 && (
+        <div className="copy-note" role="status">
+          <b>{copies === 2 ? '২' : '৪'} কপি: প্রতিটি কপি পেজের মার্জিন অনুযায়ী নিজের ঘরে বসবে।</b>
+          <span>লেখা ঘরের মাপে না ধরলে বাকি লেখা পরের পাতায় চলে যাবে।</span>
+        </div>
+      )}
       {copies === 1 && (
         <div className="copy-note" role="status">
-          <b>১ কপি: আসল A4 মাপে (১০০%) বসবে।</b>
-          <span>লেখা ও মার্জিন ঠিক যেমন পেপারে দেখছেন, PDF-এও তেমনই থাকবে। লেখা পাতার চেয়ে বেশি হলে পরের পাতায় যাবে।</span>
-          <small>পরামর্শ: একসাথে অনেক জনকে দিতে হলে ২ বা ৪ কপি বেছে পৃষ্ঠা বাঁচাতে পারেন। লেখা বাড়লে বা কমলে প্রতি কপির মাপ নিজে থেকেই নতুন করে হিসাব হয়।</small>
+          <b>১ কপি: আসল A4 মাপে বসবে।</b>
+          <span>লেখা ও মার্জিন পেপারে যেমন দেখছেন, তেমনই থাকবে। লেখা এক পাতার বেশি হলে পরের পাতায় চলে যাবে।</span>
+          <small>পরামর্শ: একসাথে অনেক জনকে দিতে হলে ২ বা ৪ কপি বেছে পৃষ্ঠা বাঁচাতে পারেন।</small>
         </div>
       )}
       <ol className="steps">
         <li>প্রতিটি কপিতে স্কুলের নাম, পরীক্ষার তথ্য ও প্রশ্নসহ সম্পূর্ণ একই লেখা থাকবে।</li>
         <li>পাশাপাশি ও ৪ কপিতে পেজ A4 Landscape, উপর-নিচে বাছলে A4 Portrait। ফোন ও কম্পিউটারে এই বিন্যাস একই থাকে।</li>
-        <li>PDF বানানোর পর প্রিভিউতে দেখে নিয়ে ডাউনলোড করুন। প্রিন্ট করতে ডাউনলোড করা ফাইলটি খুলে প্রিন্ট দিন।</li>
+        <li>"PDF" চাপলে প্রিন্ট উইন্ডো খুলবে। সেখানে প্রিভিউ দেখে "Save as PDF" বা "PDF হিসেবে সেভ" বাছুন। ফাইলের নাম শ্রেণি ও বিষয় অনুযায়ী আসবে।</li>
+        <li>প্রিন্ট বা বাতিল করার পর এই ট্যাব নিজে বন্ধ হয়ে মূল পেজে ফিরবে।</li>
       </ol>
     </Modal>
   );

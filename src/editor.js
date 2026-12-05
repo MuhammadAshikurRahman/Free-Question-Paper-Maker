@@ -8,6 +8,7 @@
 import { BLOCKS, esc, setBox, answerRow } from './templates.js';
 import { isBijoyPaste, bijoyToUnicode } from './bijoy.js';
 import { exprHTML } from './mathExpr.js';
+import { texSpan } from './texMath.js';
 
 const HOST = '[contenteditable="true"]';
 
@@ -363,6 +364,15 @@ const mergeRest = (origin, rest) => {
   }
 };
 
+// the saved HTML without the attributes that only the program writes (data-*) and without spacing,
+// so two saves that look the same are seen as the same
+function visKey(html) {
+  return String(html)
+    .replace(/\s+data-[a-z-]+="[^"]*"/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 // where the page and the paper's scrolling boxes are scrolled to
 function scrollSnap(el) {
   const out = [[window, window.scrollX, window.scrollY]];
@@ -395,6 +405,8 @@ export class Core {
 
     this._input = this.onInput.bind(this);
     this._focusin = this.onFocusIn.bind(this);
+    // focus leaves the paper (a click on the toolbar, the side menu or empty page): the action row goes away too
+    this._focusout = () => setTimeout(() => this.emitState(), 0);
     this._key = this.onKeyDown.bind(this);
     this._paste = this.onPaste.bind(this);
     this._drop = this.onDrop.bind(this);
@@ -447,6 +459,7 @@ export class Core {
     if (sh) sh.addEventListener('pointerdown', this._sheetDown);
     r.addEventListener('input', this._input);
     r.addEventListener('focusin', this._focusin);
+    r.addEventListener('focusout', this._focusout);
     r.addEventListener('keydown', this._key);
     r.addEventListener('paste', this._paste);
     r.addEventListener('drop', this._drop);
@@ -472,6 +485,7 @@ export class Core {
     const sh = r.closest('.sheet');
     if (sh && this._sheetDown) sh.removeEventListener('pointerdown', this._sheetDown);
     r.removeEventListener('input', this._input);
+    r.removeEventListener('focusout', this._focusout);
     r.removeEventListener('keydown', this._key);
     r.removeEventListener('paste', this._paste);
     r.removeEventListener('drop', this._drop);
@@ -665,6 +679,8 @@ export class Core {
     tmp.querySelectorAll('.picked,.imgsel,.imgdrag,.csel').forEach((el) =>
       el.classList.remove('picked', 'imgsel', 'imgdrag', 'csel')
     );
+    // "খালি" চিহ্ন (হিন্ট) পরে আবার ঠিক করা হয়, তাই সেটি ইতিহাসে রাখা হয় না; নইলে ফিরুন দিলে কিছু বদলায় না বলে মনে হতো
+    tmp.querySelectorAll('.empty').forEach((el) => el.classList.remove('empty'));
     // the page boxes made by reflow() are not part of the paper: their blocks stay
     unwrapPages(tmp);
     // the page-break space added by paginate() is not part of the paper
@@ -694,24 +710,43 @@ export class Core {
     }
   }
 
+  // ফিরন/আবার: যে অবস্থা দেখতে আগেরটির মতোই (শুধু ভেতরের চিহ্ন আলাদা), সেটি বাদ দিয়ে পরের আলাদা অবস্থায় যায়।
+  // ফলে ২ কলাম বা অন্য বদল একবার ফিরন দিলেই ফেরে, কয়েকবার চাপতে হয় না
   undo() {
     this.flush();
-    if (this.idx > 0) this.apply(this.hist[--this.idx]);
+    const cur = visKey(this.hist[this.idx].html);
+    let j = this.idx - 1;
+    while (j >= 0 && visKey(this.hist[j].html) === cur) j--;
+    if (j >= 0) {
+      this.idx = j;
+      this.apply(this.hist[j]);
+    }
   }
 
   redo() {
     this.flush();
-    if (this.idx < this.hist.length - 1) this.apply(this.hist[++this.idx]);
+    const cur = visKey(this.hist[this.idx].html);
+    let j = this.idx + 1;
+    while (j < this.hist.length && visKey(this.hist[j].html) === cur) j++;
+    if (j < this.hist.length) {
+      this.idx = j;
+      this.apply(this.hist[j]);
+    }
   }
 
   apply(s) {
+    // ফিরন/আবার: পাতা যেখানে ছিল সেখানেই থাকবে; লেখা বদলানোর সময় স্ক্রল নিচে বা মাঝে সরে না যায়
+    const snap = scrollSnap(this.root);
     this.root.innerHTML = s.html;
     this.paginate();
     if (this.flow) this.reflow();
     this.refreshEmpty();
     this.restoreSel(s.sel);
+    restoreScroll(snap);
     this.save();
     this.stats();
+    requestAnimationFrame(() => restoreScroll(snap));
+    setTimeout(() => restoreScroll(snap), 50);
   }
 
   // run a structural change so it can be undone
@@ -1103,6 +1138,8 @@ export class Core {
       sup: q('superscript'),
       sub: q('subscript'),
       blk: blk ? blk.dataset.blk : '',
+      // the sub-question style of the list the caret is in (ক. / a. / (ক) / (a)): its button stays highlighted
+      subKind: el && el.closest && el.closest('ol') ? el.closest('ol').dataset.kind || '' : '',
       inTable: !!(el && el.closest('table')),
       tbox: !!box,
       boxStyle: box ? box.dataset.style : '',
@@ -1118,7 +1155,11 @@ export class Core {
       selSizes: info.sizes,
       hdr: hdrHere || hdrPicked > 0,
       // the caret / focus is in the paper: the action row only shows while the teacher is working in it
-      inPaper: !!(document.activeElement && this.root.contains(document.activeElement)),
+      inPaper: !!(
+        (document.activeElement && this.root.contains(document.activeElement)) ||
+        (this.selImg && this.selImg.isConnected && this.root.contains(this.selImg)) ||
+        (this.selMath && this.selMath.isConnected && this.root.contains(this.selMath))
+      ),
     };
   }
 
@@ -1318,8 +1359,13 @@ export class Core {
     const mi = e.target.closest && e.target.closest('.mi');
     if (mi && this.root.contains(mi)) {
       this.lastSel = this.saveSel() || this.lastSel;
-      this.cb.onMathEdit && this.cb.onMathEdit(mi);
+      this.openMathEditor(mi);
     }
+  }
+
+  // সব সমীকরণ (LaTeX ও পুরনো) একই ডায়ালগে খোলে
+  openMathEditor(el) {
+    this.cb.onMathEdit && this.cb.onMathEdit(el);
   }
 
   // ---------- text formatting ----------
@@ -1482,6 +1528,47 @@ export class Core {
     el.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }
 
+  // the questions picked from the question bank go under the question whose "+" was pressed
+  // (or under the current question, or at the end of the paper when neither is there)
+  // items: [{ key, html }]; key = the bank question's id, kept on the box (data-bank) so "+" can change it later
+  addBankBlocks(items, anchorEl) {
+    if (!items || !items.length) return;
+    const blocks = this.root.querySelector('.blocks');
+    const anchor = anchorEl && anchorEl.isConnected ? anchorEl : this.currentBlock();
+    const els = items.map((it) => {
+      const el = htmlToEl(it.html);
+      el.dataset.bank = it.key;
+      return el;
+    });
+    this.mutate(() => {
+      let at = anchor;
+      els.forEach((el) => {
+        if (at) at.after(el);
+        else if (blocks) blocks.append(el);
+        else this.root.append(el);
+        at = el;
+      });
+    });
+    els[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
+  // "+" on a bank question again: the chosen question takes the place of this box (same position)
+  replaceBankBlock(oldEl, item) {
+    if (!item) return;
+    if (!oldEl || !oldEl.isConnected) return this.addBankBlocks([item], null);
+    const el = htmlToEl(item.html);
+    el.dataset.bank = item.key;
+    // the number typed in the old box (marks) stays with the question
+    const oldMark = oldEl && oldEl.querySelector && oldEl.querySelector('.qmark');
+    const newMark = el.querySelector('.qmark');
+    if (oldMark && newMark && oldMark.value) {
+      newMark.value = oldMark.value;
+      newMark.setAttribute('value', oldMark.value);
+    }
+    this.mutate(() => oldEl.replaceWith(el));
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
   moveBlock(dir) {
     const b = this.currentBlock();
     if (!b) return this.notice('আগে যে প্রশ্ন/ঘরটি সরাতে চান তার ভেতরে ক্লিক করুন।');
@@ -1557,9 +1644,26 @@ export class Core {
     }
     this.flush();
     const saved = this.saveSel();
+    // the exact text nodes the caret / selection is in: they are moved, not copied, so the caret can go back to them
+    const sel0 = window.getSelection();
+    const pos = sel0 && sel0.rangeCount ? { a: sel0.anchorNode, ao: sel0.anchorOffset, f: sel0.focusNode, fo: sel0.focusOffset } : null;
     let list = elOf(node).closest('ol');
     if (list && list.dataset.kind === kind) {
-      document.execCommand('insertOrderedList'); // same style again = remove list
+      // same style again = take the list away: every item becomes its own line, its text stays where it is
+      const frag = document.createDocumentFragment();
+      Array.from(list.children).forEach((li) => {
+        const p = document.createElement('p');
+        while (li.firstChild) p.appendChild(li.firstChild);
+        frag.appendChild(p);
+      });
+      list.replaceWith(frag);
+      if (pos && pos.a.isConnected && pos.f.isConnected) {
+        const s = window.getSelection();
+        s.setBaseAndExtent(pos.a, pos.ao, pos.f, pos.fo);
+        this.fixNesting();
+        this.commit();
+        return;
+      }
     } else if (list) {
       list.className = `ol-${kind}`;
       list.dataset.kind = kind;
@@ -1577,11 +1681,39 @@ export class Core {
     this.commit();
   }
 
+  // the options list the caret is in (MCQ choices, sub-questions): 1 column (one under another) or 2 columns
+  olCols(n) {
+    const node = this.curNode();
+    const el = node ? elOf(node) : null;
+    const ol = el && el.closest ? el.closest('ol') : null;
+    if (!ol || !this.root.contains(ol)) return this.notice('আগে অপশনের তালিকার ভেতরে ক্লিক করুন।');
+    const count = Math.max(1, ol.children.length);
+    this.mutate(() => {
+      ol.style.display = 'grid';
+      ol.style.columnCount = 'auto';
+      ol.style.gridAutoFlow = n === 2 ? 'column' : 'row';
+      ol.style.gridTemplateColumns = n === 2 ? '1fr 1fr' : '1fr';
+      ol.style.gridTemplateRows = `repeat(${Math.ceil(count / n)}, auto)`;
+      ol.style.columnGap = '1.5em';
+      ol.dataset.cols = String(n);
+    });
+  }
+
   // ---------- two columns for the selected text (inside one question) ----------
   // n = 2: the paragraphs / list items the selection touches go into a 2-column box (.cols)
   // n = 1: the box that holds the selection is taken away again
   selCols(n) {
     const sel = window.getSelection();
+    const elNow = sel && sel.rangeCount ? elOf(sel.anchorNode) : null;
+    // an option list (ক/খ/গ/ঘ or a/b/c/d) made from the menu is 2 columns by its own style: change that style
+    const listNow = elNow && elNow.closest ? elNow.closest('ol') : null;
+    const plainList = listNow && this.root.contains(listNow) && !(elNow.closest && elNow.closest('.cols'));
+    if (plainList && (n === 1 || n === 2)) {
+      this.mutate(() => {
+        listNow.style.columnCount = String(n);
+      });
+      return;
+    }
     if (n === 1) {
       const el = sel && sel.rangeCount ? elOf(sel.anchorNode) : null;
       const box = el && el.closest ? el.closest('.cols') : null;
@@ -1649,6 +1781,42 @@ export class Core {
     });
   }
 
+  // LaTeX সমীকরণ বসানো (নতুন সম্পাদক থেকে): caret-এর জায়গায়
+  insertTex(tex) {
+    const html = texSpan(tex);
+    if (!html) return;
+    this.ensureSel();
+    const node = this.curNode();
+    if (!node) return this.notice('Aage jehane bosate chan sekhane click korun.');
+    const sel = window.getSelection();
+    const at = sel.getRangeAt(0).cloneRange();
+    const el = htmlToEl(html);
+    this.mutate(() => {
+      at.deleteContents();
+      const frag = document.createDocumentFragment();
+      frag.appendChild(document.createTextNode('​'));
+      frag.appendChild(el);
+      const space = document.createTextNode('​');
+      frag.appendChild(space);
+      at.insertNode(frag);
+
+      const caret = document.createRange();
+      caret.setStartAfter(space);
+      caret.collapse(true);
+      sel.removeAllRanges();
+      sel.addRange(caret);
+    });
+  }
+
+  // আগের LaTeX সমীকরণটি নতুন LaTeX দিয়ে বদলানো
+  replaceTex(el, tex) {
+    const html = texSpan(tex);
+    if (!html) return;
+    this.mutate(() => {
+      el.replaceWith(htmlToEl(html));
+    });
+  }
+
   // a click on empty paper: forget the picked picture, fraction and header lines
   clearPicks() {
     if (this.selImg) this.selImg.classList.remove('imgsel');
@@ -1656,6 +1824,10 @@ export class Core {
     if (this.selMath) this.selMath.classList.remove('mathsel');
     this.selMath = null;
     this.selectHeader(false);
+    // a click on empty paper does not move the focus (its mousedown is cancelled), so the line that had it
+    // would keep its highlight and the action row. Take the focus out of the paper here.
+    const ae = document.activeElement;
+    if (ae && this.root.contains(ae) && typeof ae.blur === 'function') ae.blur();
     // tell the toolbar at once (the selection may already have been empty, so no selectionchange came)
     this.emitState();
   }
@@ -1916,7 +2088,7 @@ export class Core {
     const el = this.selMath;
     if (!el || !el.isConnected) return this.notice('আগে ভগ্নাংশে ক্লিক করুন।');
     this.lastSel = this.saveSel() || this.lastSel;
-    this.cb.onMathEdit && this.cb.onMathEdit(el);
+    this.openMathEditor(el);
   }
 
   imgDelete() {
@@ -1946,6 +2118,12 @@ export class Core {
 
   // ---------- mouse: pictures, table cells, table edges ----------
   onClick(e) {
+    // the small "+" at the top-left corner of a question box (drawn by CSS, so the click target is the box itself)
+    const bx = e.target;
+    if (bx && bx.classList && bx.classList.contains('blk') && bx.classList.contains('q') && e.offsetY < 0 && e.offsetX < 26) {
+      this.cb.onBankAdd && this.cb.onBankAdd(bx);
+      return;
+    }
     if (this.edgeClick) {
       this.edgeClick = false;
       return;
@@ -1988,7 +2166,40 @@ export class Core {
     const pic = t.tagName === 'IMG' ? t : shape;
     this.selImg = pic && this.root.contains(pic) ? pic : null;
     if (this.selImg) this.selImg.classList.add('imgsel');
+    // a click straight on a picture counts as working in the paper, so its row shows at once
+    if (this.selImg && !this.root.contains(document.activeElement)) this.root.focus({ preventScroll: true });
     this.emitState();
+  }
+
+  // লেখা বামে / মাঝে / ডানে: বাছাই করা অংশ থাকলে শুধু সেই লাইনগুলো, নাহলে পুরো প্রশ্ন/অপশন
+  alignBlock(align) {
+    const b = this.currentBlock();
+    const sel = window.getSelection();
+    const node = this.curNode();
+    const host = node ? this.hostOf(node) : null;
+
+    if (!b && !host) {
+      return this.notice('আগে যে লেখা বা প্রশ্নটি সরাতে চান তার ভেতরে ক্লিক করুন।');
+    }
+
+    this.mutate(() => {
+      if (host && sel && sel.rangeCount && !sel.isCollapsed) {
+        const range = sel.getRangeAt(0);
+        const lines = Array.from(host.querySelectorAll('p, div')).filter(
+          (el) => range.intersectsNode(el) && !el.querySelector('p, div')
+        );
+        if (lines.length) {
+          lines.forEach((el) => {
+            el.style.textAlign = align;
+          });
+          return;
+        }
+      }
+      const target = (b && b.querySelector('.qbody')) || (b && b.querySelector('.host')) || host || b;
+      if (target) {
+        target.style.textAlign = align;
+      }
+    });
   }
 
   // the browser's own image drag makes a copy, so it is switched off:
@@ -2117,6 +2328,10 @@ export class Core {
       const zone = touch ? 0 : 6; // no table drag on a touch screen
       inCellEdge = cr.right - e.clientX < zone || cr.bottom - e.clientY < zone;
     }
+    // a picture in the paper takes the focus at once, so its own row (size, straighten, delete) shows on this click
+    if (e.target.tagName === 'IMG' && this.root.contains(e.target) && !e.target.closest('.pbox') && !this.root.contains(document.activeElement)) {
+      this.root.focus({ preventScroll: true });
+    }
     const obj = e.target.closest && e.target.closest('.shape, .mi, .pimg');
     const sr = obj && obj.classList.contains('shape') && obj.classList.contains('imgsel') ? obj.getBoundingClientRect() : null;
     const onCorner = sr && sr.right - e.clientX > -12 && sr.right - e.clientX < 16 && sr.bottom - e.clientY > -12 && sr.bottom - e.clientY < 16;
@@ -2212,6 +2427,15 @@ export class Core {
     if (boxHit && this.root.contains(boxHit) && (boxHit.classList.contains('pbox') ? !!e.target.closest('.pbody') : e.target === boxHit)) {
       e.preventDefault();
       this.flush();
+      if (boxHit.classList.contains('pbox')) {
+        const innerImg = boxHit.querySelector('img.pimg');
+        if (innerImg) {
+          if (this.selImg) this.selImg.classList.remove('imgsel');
+          this.selImg = innerImg;
+          this.selImg.classList.add('imgsel');
+          this.emitState();
+        }
+      }
       this.boxPress = {
         box: boxHit,
         x: e.clientX,
@@ -2222,9 +2446,15 @@ export class Core {
       };
       return;
     }
-    if (!touch && !inCellEdge && (e.target.tagName === 'IMG' || shape) && this.root.contains(e.target) && !(e.target.closest && e.target.closest('.pbox'))) {
+    if (!inCellEdge && (e.target.tagName === 'IMG' || shape) && this.root.contains(e.target) && !(e.target.closest && e.target.closest('.pbox'))) {
       e.preventDefault();
-      this.imgPress = { img: shape || e.target, x: e.clientX, y: e.clientY };
+      if (this.selImg) this.selImg.classList.remove('imgsel');
+      this.selImg = shape || e.target;
+      this.selImg.classList.add('imgsel');
+      this.emitState();
+      if (!touch) {
+        this.imgPress = { img: this.selImg, x: e.clientX, y: e.clientY };
+      }
       return;
     }
     
