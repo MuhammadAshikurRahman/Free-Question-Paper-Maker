@@ -36,14 +36,14 @@ const PAGE = {
   landscape: { w: '297mm', h: '210mm', px: 1123 },
 };
 
-const BN_DEFAULT = '"Noto Sans Bengali", "Hind Siliguri", sans-serif';
+const BN_DEFAULT = '"SolaimanLipi", "SiyamRupali", "Nikosh", "Noto Sans Bengali", "Hind Siliguri", sans-serif';
 const TIMES = '"Times New Roman", Times, serif';
 const FONTS = [
-  // SutonnyOMJ is a legacy font: it only shows correctly if it is installed on this computer
-  // and the text was typed in its own keyboard encoding (Bijoy). Unicode Bangla shows garbled.
-  { key: 'suttony', label: 'SutonnyOMJ (সুতন্নী)', css: `"SutonnyOMJ", ${BN_DEFAULT}` },
+  { key: 'solaiman', label: 'SolaimanLipi (সোলাইমানলিপি)', css: `"SolaimanLipi", ${BN_DEFAULT}` },
+  { key: 'siyam', label: 'Siyam Rupali (সিয়াম রূপালী)', css: `"SiyamRupali", ${BN_DEFAULT}` },
+  { key: 'nikosh', label: 'Nikosh (নিকষ)', css: `"Nikosh", ${BN_DEFAULT}` },
   { key: 'tiro', label: 'Tiro Bangla (তিরো বাংলা)', css: '"Tiro Bangla", serif' },
-  { key: 'noto', label: 'Noto Sans Bengali', css: BN_DEFAULT },
+  { key: 'noto', label: 'Noto Sans Bengali', css: '"Noto Sans Bengali", "Hind Siliguri", sans-serif' },
   { key: 'hind', label: 'Hind Siliguri', css: '"Hind Siliguri", sans-serif' },
   { key: 'times', label: 'Times New Roman (English)', css: TIMES },
   { key: 'arial', label: 'Arial (English)', css: 'Arial, Helvetica, sans-serif' },
@@ -212,7 +212,7 @@ export default function App() {
     }
     return window.innerWidth >= 1180 ? ['insert', 'text'] : ['insert'];
   });
-  const [font, setFont] = useState(() => LS.get('qgen-font') || 'suttony');
+  const [font, setFont] = useState(() => (!LS.get('qgen-font') || LS.get('qgen-font') === 'suttony' ? 'solaiman' : LS.get('qgen-font')));
   const [base, setBase] = useState(() => Number(LS.get('qgen-base')) || 16);
   const [orient, setOrient] = useState(() => (LS.get('qgen-orient') === 'landscape' ? 'landscape' : 'portrait'));
   
@@ -545,7 +545,7 @@ export default function App() {
   // back to the default settings: font, sizes, page, margins and gaps. The paper's own text is not changed.
   const resetSettings = () => {
     if (!window.confirm('সব সেটিং ডিফল্টে ফিরবে: ফন্ট, মাপ, পেজ, মার্জিন ও ফাঁক। লেখা বদলাবে না। চালিয়ে যাবেন?')) return;
-    pref(setFont, 'qgen-font', 'suttony');
+    pref(setFont, 'qgen-font', 'solaiman');
     pref(setBase, 'qgen-base', 16);
     pref(setOrient, 'qgen-orient', 'portrait');
     pref(setPageMode, 'qgen-pagemode', 'one');
@@ -779,28 +779,6 @@ export default function App() {
                       >
                         <b>{ex}</b>
                         <small>{desc}</small>
-                      </button>
-                    ))}
-                  </>
-                )}
-              </Menu>
-              <Menu label={<><Icon name="list" /><span>অপশন কলাম</span></>} title="অপশনের তালিকা ১ কলাম না ২ কলামে">
-                {(close) => (
-                  <>
-                    <div className="menu-hint">যে অপশনের তালিকায় ক্লিক করবেন, সেটি এই কলাম-সংখ্যায় সাজবে।</div>
-                    {[1, 2].map((n) => (
-                      <button
-                        key={n}
-                        type="button"
-                        className="menu-item"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          core().olCols(n);
-                          close();
-                        }}
-                      >
-                        <b>{n === 1 ? '১ কলাম' : '২ কলাম'}</b>
-                        <small>{n === 1 ? 'উপর-নিচে এক সারিতে' : 'বাঁ-ডান, দুই কলামে'}</small>
                       </button>
                     ))}
                   </>
@@ -1206,10 +1184,6 @@ export default function App() {
                 <Btn title="উপরের ফাঁক বাড়ান" onClick={() => core().spaceBlock('top', 4)}>উপরে +</Btn>
                 <Btn title="নিচের ফাঁক কমান" onClick={() => core().spaceBlock('bottom', -4)}>নিচে −</Btn>
                 <Btn title="নিচের ফাঁক বাড়ান" onClick={() => core().spaceBlock('bottom', 4)}>নিচে +</Btn>
-              </div>
-            )}
-            {st.blk && ['q', 'sec', 'note'].includes(st.blk) && (
-              <div className="ctx-row align-row" role="group" aria-label="লেখা সারিবদ্ধ করুন">
                 {['left', 'center', 'right'].map((dir) => (
                   <Btn
                     key={dir}

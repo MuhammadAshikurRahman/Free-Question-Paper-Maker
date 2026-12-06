@@ -90,7 +90,7 @@ const imgUrl = (im) => {
 
 // প্রশ্নের লেখা থেকে ওয়েবসাইট/বইয়ের নাম বাদ (ছোট-বড় হাতের অক্ষর আলাদা নয়)
 const NOISE =
-  /\(?\s*(?:dari\s*koma\s*\.\s*com|dari\s*koma\s*special|dari\s*koma|দাঁড়ি\s*কমা\s*স্পেশাল|দাঁড়ি\s*কমা|বোর্ড\s*বই)\s*\)?/giu;
+  /\(?\s*(?:dari\s*koma\s*\.\s*com|dari\s*koma\s*special|dari\s*koma|দাঁড়ি\s*কমা\s*স্পেশাল|দাঁড়ি\s*কমা|দাড়ি\s*কমা\s*স্পেশাল|দাড়ি\s*কমা|বোর্ড\s*বই|\[ছবি\])\s*\)?/giu;
 const INVIS = /[\u00AD\u200B-\u200D\uFEFF]/g;
 
 function cleanNoise(t) {

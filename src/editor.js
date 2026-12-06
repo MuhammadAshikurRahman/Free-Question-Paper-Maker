@@ -1419,6 +1419,7 @@ export class Core {
 
   // font of the selected text only (Bangla and English parts can use different fonts).
   // css = a font-family value, or 'inherit' to go back to the paper's own font.
+  // Only the text inside the selection is wrapped; the rest of the paper is not touched.
   fontFace(css) {
     const q = this.activeQmark();
     if (q) {
@@ -1438,15 +1439,52 @@ export class Core {
       const blk = el.closest('p,li,td,th') && host.contains(el.closest('p,li,td,th')) ? el.closest('p,li,td,th') : host;
       sel.selectAllChildren(blk);
     }
-    const saved = this.saveSel();
-    document.execCommand('fontName', false, 'qgenmark');
-    this.root.querySelectorAll('font[face="qgenmark"]').forEach((f) => {
+    if (!sel.rangeCount) return;
+
+    const range = sel.getRangeAt(0).cloneRange();
+    const sc = range.startContainer;
+    const so = range.startOffset;
+    const ec = range.endContainer;
+    const eo = range.endOffset;
+
+    // every text piece that the selection touches
+    const texts = [];
+    const root = range.commonAncestorContainer;
+    if (root.nodeType === 3) {
+      texts.push(root);
+    } else {
+      const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let n;
+      while ((n = w.nextNode())) texts.push(n);
+    }
+
+    const value = css === 'inherit' ? 'var(--ff)' : css;
+    let first = null;
+    let last = null;
+    texts.forEach((t) => {
+      if (!t.nodeValue.length || !range.intersectsNode(t)) return;
+      const start = t === sc ? so : 0;
+      const end = t === ec ? eo : t.nodeValue.length;
+      if (end <= start) return;
+      let mid = t;
+      if (end < mid.nodeValue.length) mid.splitText(end); // t now ends at the selection end
+      if (start > 0) mid = mid.splitText(start);          // mid = only the selected part
       const sp = document.createElement('span');
-      sp.style.fontFamily = css;
-      while (f.firstChild) sp.appendChild(f.firstChild);
-      f.replaceWith(sp);
+      sp.style.fontFamily = value;
+      mid.parentNode.insertBefore(sp, mid);
+      sp.appendChild(mid);
+      if (!first) first = sp;
+      last = sp;
     });
-    this.restoreSel(saved);
+
+    if (first && last) {
+      // keep the new text selected
+      const r = document.createRange();
+      r.setStart(first.firstChild, 0);
+      r.setEnd(last.firstChild, last.firstChild.nodeValue.length);
+      sel.removeAllRanges();
+      sel.addRange(r);
+    }
     this.commit();
   }
 
@@ -1679,24 +1717,6 @@ export class Core {
     this.fixNesting();
     this.restoreSel(saved); // keep the caret where it was
     this.commit();
-  }
-
-  // the options list the caret is in (MCQ choices, sub-questions): 1 column (one under another) or 2 columns
-  olCols(n) {
-    const node = this.curNode();
-    const el = node ? elOf(node) : null;
-    const ol = el && el.closest ? el.closest('ol') : null;
-    if (!ol || !this.root.contains(ol)) return this.notice('আগে অপশনের তালিকার ভেতরে ক্লিক করুন।');
-    const count = Math.max(1, ol.children.length);
-    this.mutate(() => {
-      ol.style.display = 'grid';
-      ol.style.columnCount = 'auto';
-      ol.style.gridAutoFlow = n === 2 ? 'column' : 'row';
-      ol.style.gridTemplateColumns = n === 2 ? '1fr 1fr' : '1fr';
-      ol.style.gridTemplateRows = `repeat(${Math.ceil(count / n)}, auto)`;
-      ol.style.columnGap = '1.5em';
-      ol.dataset.cols = String(n);
-    });
   }
 
   // ---------- two columns for the selected text (inside one question) ----------
@@ -2320,6 +2340,13 @@ export class Core {
     if (e.button !== 0) return;
     if (this.root.contains(e.target)) this.lastPt = this.sheetPoint(e.clientX, e.clientY);
     this.edgeClick = false;
+    // a press on anything other than the picked picture drops its selection at once, so its row goes away with it
+    const onPic = e.target.tagName === 'IMG' || (e.target.closest && e.target.closest('.shape'));
+    if (this.selImg && !onPic && this.root.contains(e.target)) {
+      this.selImg.classList.remove('imgsel');
+      this.selImg = null;
+      this.emitState();
+    }
     const touch = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
     const edgeCell = e.target.closest && e.target.closest('td,th');
     let inCellEdge = false;

@@ -1,4 +1,3 @@
-
 /* মোবাইল Chrome নিজে থেকে লেখা বড় করে (text autosizing); তাতে input-এর লেখা বক্সের চেয়ে বড় হয়ে PDF-এ কেটে যেত।
    সব জায়গায় এটা বন্ধ রাখা হলো, তাই মোবাইল ও PC-তে লেখার মাপ একই থাকে। */
 html, body, .sheet, .sheet *, .print-multi, .print-multi * { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
@@ -6,15 +5,21 @@ html, body, .sheet, .sheet *, .print-multi, .print-multi * { -webkit-text-size-a
 /* Bangla text uses Nikosh (public/fonts/Nikosh.ttf). English text uses Inter (the first font in the list),
    so every Bangla glyph falls through to Nikosh. */
 @font-face {
-  font-family: "Nikosh";
-  /* an installed copy is used first; the file in public/fonts is the fallback */
-  src: local("Nikosh"), url("/fonts/Nikosh.ttf") format("truetype");
+  font-family: "SolaimanLipi";
+  src: local("SolaimanLipi"), url("/fonts/SolaimanLipi.ttf") format("truetype");
   font-display: swap;
 }
 
 @font-face {
-  font-family: "SutonnyOMJ";
-  src: local("SutonnyOMJ"), url("/fonts/SutonnyOMJ Regular.ttf") format("truetype");
+  font-family: "SiyamRupali";
+  src: local("SiyamRupali"), url("/fonts/SiyamRupali.ttf") format("truetype");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Nikosh";
+  /* an installed copy is used first; the file in public/fonts is the fallback */
+  src: local("Nikosh"), url("/fonts/Nikosh.ttf") format("truetype");
   font-display: swap;
 }
 
@@ -28,7 +33,7 @@ html, body, .sheet, .sheet *, .print-multi, .print-multi * { -webkit-text-size-a
 
 body {
   margin: 0;
-  font-family: "Inter", "Anek Bangla", "Noto Sans Bengali", "Hind Siliguri", "SutonnyOMJ", "Nikosh", system-ui, sans-serif;
+  font-family: "Inter", "Anek Bangla", "Noto Sans Bengali", "Hind Siliguri", "SolaimanLipi", "SiyamRupali", "Nikosh", system-ui, sans-serif;
   background: #dde3ed;
   color: var(--ink);
 }
@@ -470,7 +475,7 @@ select.langsel:focus-visible, select.sizesel:focus-visible, select.fontsel:focus
   box-shadow: 0 2px 12px rgba(15, 23, 42, .2);
   color: #000;
   /* font family, base size, line gap come from the toolbar (CSS variables set on the sheet) */
-  font-family: var(--ff, "SutonnyOMJ", "Nikosh", "Noto Sans Bengali", sans-serif) !important;
+  font-family: var(--ff, "SolaimanLipi", "SiyamRupali", "Nikosh", "Noto Sans Bengali", sans-serif) !important;
   font-size: var(--fs, 16px);
   line-height: var(--lh, 1.7);
 }
@@ -855,13 +860,18 @@ select.langsel:focus-visible, select.sizesel:focus-visible, select.fontsel:focus
   background: transparent;
   color: #000;
   outline: none;
-  font-family: var(--ff, "SutonnyOMJ", "Nikosh", "Noto Sans Bengali", sans-serif);
+  font-family: var(--ff, "SolaimanLipi", "SiyamRupali", "Nikosh", "Noto Sans Bengali", sans-serif);
   font-size: var(--fs, 16px);
   font-style: normal;
-  font-weight: 400;
+  font-weight: var(--fw, 400);
   letter-spacing: normal;
   word-spacing: normal;
 }
+/* @media print {
+  .q > .qmark { font-family: var(--ff, "SolaimanLipi", "SiyamRupali", "Nikosh", "Noto Sans Bengali", sans-serif) !important; }
+} */
+
+
 /* প্রশ্নের লেখা নম্বর-ঘরের নিচে যাবে না (ডান পাশে জায়গা সংরক্ষিত) */
 .q > .qbody { padding-right: 3.4em; }
 .q > .qmark:focus { background: rgba(37, 99, 235, .08); }
@@ -919,7 +929,7 @@ select.langsel:focus-visible, select.sizesel:focus-visible, select.fontsel:focus
   padding: 0;
   line-height: calc(var(--lh, 1.7) * var(--fs, 16px));
   font-size: var(--fs, 16px);
-  font-family: var(--ff, "SutonnyOMJ", "Nikosh", "Noto Sans Bengali", sans-serif);
+  font-family: var(--ff, "SolaimanLipi", "SiyamRupali", "Nikosh", "Noto Sans Bengali", sans-serif);
   text-align: right;
   color: #000;
   background: transparent;
@@ -952,6 +962,7 @@ select.langsel:focus-visible, select.sizesel:focus-visible, select.fontsel:focus
 .q > .qno { width: 1.6em; margin-right: 0; }
 /* নম্বর-ঘর লেখার বক্সের উপরে থাকে, যাতে ক্লিক করে লেখা ও সিলেক্ট করা যায় */
 .q > .qmark { position: relative; z-index: 2; }
+
 
 .sec { margin: 12px 0 4px; break-after: avoid; }
 .sec .host { text-align: center; font-weight: 700; text-decoration: underline; }
@@ -1593,7 +1604,7 @@ body {
    বাংলা ফন্টের স্বরচিহ্ন বক্সের বাইরে যায় বলে PDF-এ নিচের অংশ কাটত। বাংলা লিখলেও বক্স কাজ করবে। */
 input.qmark,
 .pdf-stage input.qmark {
-  font-family: var(--ff, "SutonnyOMJ", "Nikosh", "Noto Sans Bengali", sans-serif) !important; /* প্রশ্নের লেখার মতো ফন্ট */
+  font-family: var(--ff, "SolaimanLipi", "SiyamRupali", "Nikosh", "Noto Sans Bengali", sans-serif) !important; /* প্রশ্নের লেখার মতো ফন্ট */
   direction: ltr;
   unicode-bidi: isolate;
   line-height: inherit;
