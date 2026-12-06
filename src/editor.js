@@ -282,7 +282,11 @@ const moveAtom = (host, rest, conts) => {
       rest.insertBefore(cont, rest.firstChild);
     }
     cont.insertBefore(li, cont.firstChild);
-    cont.setAttribute('start', String((Number(last.getAttribute('start')) || 1) + last.children.length));
+    // এই আইটেমটি পুরো তালিকার কত নম্বর: বাকি অংশ সেখান থেকেই চলবে
+    // (লেখার নম্বর CSS counter subq দিয়ে আসে, তাই counter-reset দিয়েই শুরু সংখ্যা বসাতে হয়)
+    const num = (Number(last.getAttribute('start')) || 1) + last.children.length;
+    cont.setAttribute('start', String(num));
+    cont.style.counterReset = `subq ${num - 1}`;
     if (!last.children.length) last.remove();
   } else {
     rest.insertBefore(last, rest.firstChild);
@@ -356,6 +360,7 @@ const mergeRest = (origin, rest) => {
     } else {
       if (isList(c) && c.dataset.cont) {
         c.removeAttribute('start');
+        c.style.counterReset = '';
         delete c.dataset.cont;
         delete c.dataset.src;
       }

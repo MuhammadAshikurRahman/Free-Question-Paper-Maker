@@ -1,4 +1,3 @@
-
 // প্রশ্ন ব্যাংক: GitHub থেকে একাধিক JSON ফাইল (Eight-01.json .. SSC-04.json) লোড করে
 // প্রশ্ন বেছে পেপারে যোগ করা বা বদলানো।
 // দুটি কাজ:
@@ -247,7 +246,7 @@ function joinMathLines(rawLines) {
   return out;
 }
 
-function textHTML(text) {
+function textHTML(text, keep = false) {
   let out = '';
   let rows = null;
   const flush = () => {
@@ -271,7 +270,7 @@ function textHTML(text) {
       return;
     }
     flush();
-    out += `<p>${inlineHTML(stripLabel(l.trim()))}</p>`;
+    out += `<p>${inlineHTML(keep ? l.trim() : stripLabel(l.trim()))}</p>`;
   });
   flush();
   return out;
@@ -323,7 +322,7 @@ export function isEnglishItem(it) {
   return en >= 8 && bn * 8 <= en;
 }
 
-export function bodyHTML(it) {
+export function bodyHTML(it, preview = false) {
   let body = '';
   let text = it.text;
   let options = splitOptions(it.options);
@@ -337,9 +336,9 @@ export function bodyHTML(it) {
   it.images.forEach((u) => {
     body += `<p><img class="pimg" src="${esc(u)}" alt="" style="max-width:50%;max-height:35mm;height:auto"></p>`;
   });
-  body += textHTML(text.replace(/^\s*[0-9০-৯]+\s*[.।)]\s+/, ''));
+  body += textHTML(text.replace(/^\s*[0-9০-৯]+\s*[.।)]\s+/, ''), preview);
   if (options.length) {
-    const opts = options.map((o) => inlineHTML(stripLabel(o.trim())));
+    const opts = options.map((o) => inlineHTML(preview ? o.trim() : stripLabel(o.trim())));
     const mcq = isMcq(it);
     const cls = mcq ? 'mcq-bn' : 'cq-bn';
     const en = isEnglishItem(it);
@@ -619,7 +618,7 @@ export function QuestionBank({ onClose, onAdd, replace = false, currentKey = '' 
                 <div>
                   <div className="qb-text">
                     {it.num && <span className="qb-num">{it.num}.</span>}
-                    <div className="qb-preview" dangerouslySetInnerHTML={{ __html: bodyHTML(it) }} />
+                    <div className="qb-preview" dangerouslySetInnerHTML={{ __html: bodyHTML(it, true) }} />
                     {it.id === currentKey && <span className="qb-tag">বর্তমান</span>}
                   </div>
                   <div className="qb-meta">{[it.chap, it.topic, it.type].filter(Boolean).join(' · ')}</div>
