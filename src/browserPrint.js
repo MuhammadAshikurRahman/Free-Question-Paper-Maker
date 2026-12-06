@@ -1,8 +1,13 @@
-// PDF = ব্রাউজারের প্রিন্ট। পেপার এই পেজের ভেতরের একটি লুকানো ফ্রেমে সাজানো হয়, তারপর প্রিন্ট ডায়ালগ খোলে।
-// নতুন উইন্ডো খোলে না, তাই পপ-আপ ব্লকের সমস্যা হয় না। ব্রাউজারই ছবি আঁকে, তাই CORS লাগে না।
+// PDF = ব্রাউজারের প্রিন্ট। পেপারের কপি এই পেজের শেষে একটি লুকানো ব্লকে বসে; প্রিন্টের সময় শুধু সেটিই দেখায়।
+// লুকানো ফ্রেম (iframe) আর ব্যবহার হয় না: কয়েকটি ব্রাউজারে (Firefox, মোবাইল) তাতে পেপার খালি ছাপা হতো
+// আর ফন্ট ও ফাইলের নামও ঠিক আসত না। এখানে পেজের নিজের স্টাইল ও ফন্টই ব্যবহার হয়, তাই আলাদা করে কপি করতে হয় না।
+// ছবি পেজের নিজের ছবি হিসেবেই ছাপা হয়, তাই CORS লাগে না।
 //   copies 1 = একটি পেপার; 2 = একই পাতায় দুটি (পাশাপাশি বা উপর-নিচে); 4 = একই পাতায় চারটি (২×২)
 //   print = { pageNumbers, footerText, watermark } (সেটিংস থেকে, সব ঐচ্ছিক)
 //   title = ফাইলের নাম (Save as PDF-এর ডিফল্ট নাম)
+
+const BOX_ID = 'bp-print';
+const STYLE_ID = 'bp-print-style';
 
 const esc = (s) =>
   String(s)
@@ -34,37 +39,41 @@ function paperCopy(sheet) {
   return copy.outerHTML;
 }
 
-// লুকানো ফ্রেমে পেপার বসিয়ে প্রিন্ট ডায়ালগ খোলে; ছবি আসার পর, আর অপেক্ষার সীমা সহ
-function printFrame(html, title) {
-  const f = document.createElement('iframe');
-  Object.assign(f.style, {
-    position: 'fixed', right: '0', bottom: '0', width: '1px', height: '1px', border: '0', opacity: '0',
-  });
-  document.body.appendChild(f);
-  const d = f.contentDocument;
-  d.open();
-  d.write(html);
-  d.close();
+// প্রিন্টের সময় শুধু পেপারের ব্লক দেখায়; স্ক্রিনে ব্লকটি লুকানো থাকে
+const printCss = (pageRule) =>
+  `${pageRule}` +
+  `#${BOX_ID} { display: none; }` +
+  `@media print {` +
+  ` body.bp-printing > *:not(#${BOX_ID}) { display: none !important; }` +
+  ` body.bp-printing #${BOX_ID} { display: block !important; }` +
+  `}` +
+  `#${BOX_ID} .bp-grid { display: grid; width: 100%; height: 100vh; }` +
+  `#${BOX_ID} .bp-grid-cols { grid-template-columns: 1fr 1fr; }` +
+  `#${BOX_ID} .bp-grid-rows { grid-template-rows: 1fr 1fr; }` +
+  `#${BOX_ID} .bp-grid-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }` +
+  `#${BOX_ID} .bp-cell { overflow: hidden; min-width: 0; min-height: 0; padding: 4mm; box-sizing: border-box; }` +
+  `#${BOX_ID} .bp-grid-cols .bp-cell + .bp-cell { border-left: 1px dashed #000; }` +
+  `#${BOX_ID} .bp-grid-rows .bp-cell + .bp-cell { border-top: 1px dashed #000; }` +
+  `#${BOX_ID} .bp-grid-4 .bp-cell:nth-child(2n) { border-left: 1px dashed #000; }` +
+  `#${BOX_ID} .bp-grid-4 .bp-cell:nth-child(n+3) { border-top: 1px dashed #000; }` +
+  `#${BOX_ID} .bp-wm { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-30deg);` +
+  ` font-size: 64px; color: rgba(0,0,0,.08); white-space: nowrap; pointer-events: none; }`;
 
-  // Save as PDF-এর ডিফল্ট নাম এই পেজের শিরোনাম থেকে আসে; প্রিন্টের পর আগের শিরোনাম ফেরানো হয়
+// পেপার বসিয়ে প্রিন্ট ডায়ালগ খোলে; ছবি ও ফন্ট আসার পর, আর অপেক্ষার সীমা সহ
+function printNow(box, title) {
+  // Save as PDF-এর ডিফল্ট নাম এই পেজের শিরোনাম থেকে আসে
   const oldTitle = document.title;
   document.title = title || ' ';
-  let done = false;
-  const cleanup = () => {
-    document.title = oldTitle;
-    setTimeout(() => f.remove(), 500);
-  };
-  const go = () => {
-    if (done) return;
-    done = true;
-    const win = f.contentWindow;
-    win.onafterprint = cleanup;
-    win.focus();
-    win.print();
-    setTimeout(cleanup, 60000); // যদি afterprint না আসে
-  };
-  const imgs = Array.from(d.images);
-  Promise.all(
+  document.body.classList.add('bp-printing');
+
+  // Firefox ডায়ালগ খোলার সময় শিরোনাম (ফাইলের নাম) পড়ে, আর afterprint অনেক আগে আসতে পারে।
+  // তাই এখানে শিরোনাম বা পেপার সরানো হয় না। শিরোনাম অনেক পরে আগের অবস্থায় ফেরে; পেপার পরের প্রিন্টের সময় সরে।
+  setTimeout(() => {
+    if (document.title === (title || ' ')) document.title = oldTitle;
+  }, 600000);
+
+  const imgs = Array.from(box.querySelectorAll('img'));
+  const imgsReady = Promise.all(
     imgs.map((im) =>
       im.complete
         ? Promise.resolve()
@@ -73,25 +82,18 @@ function printFrame(html, title) {
             im.onerror = ok;
           })
     )
-  ).then(go);
-  setTimeout(go, 8000);
+  );
+  const fontsReady = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+  const limit = new Promise((ok) => setTimeout(ok, 8000));
+
+  Promise.race([Promise.all([imgsReady, fontsReady]), limit]).then(() => {
+    // একটু সময় দিয়ে লেআউট শেষ হতে দেওয়া, তারপর প্রিন্ট
+    setTimeout(() => window.print(), 80);
+  });
 }
 
 export function printInBrowser({ sheet, landscape, margins, copies = 1, stacked = false, print = {}, title = '' }) {
   if (!sheet) return;
-
-  // অ্যাপের স্টাইল (প্রিন্ট নিয়মসহ) ও ফন্ট লিংক
-  let css = '';
-  for (const s of Array.from(document.styleSheets)) {
-    try {
-      css += Array.from(s.cssRules).map((r) => r.cssText).join('\n');
-    } catch {
-      /* বাইরের যে স্টাইল পড়া যায় না, তা বাদ */
-    }
-  }
-  const links = Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
-    .map((l) => l.outerHTML)
-    .join('');
 
   const n = copies > 1 ? copies : 1;
   const paper = n === 1 ? (landscape ? 'landscape' : 'portrait') : n === 2 && stacked ? 'portrait' : 'landscape';
@@ -116,28 +118,24 @@ export function printInBrowser({ sheet, landscape, margins, copies = 1, stacked 
     ? `@bottom-center { content: ${footerParts.join(' "     " ')}; font-size: 11px; color: #333; }`
     : '';
   const margin = n === 1 ? `${m.t}cm ${m.r}cm ${m.b}cm ${m.l}cm` : '0';
-  // জল-চিহ্ন: ঠিক করা (fixed) উপাদান প্রতিটি ছাপা পাতায় আসে
+  const pageRule = `@page { size: A4 ${paper}; margin: ${margin}; ${footer} }`;
+  // জল-চিহ্ন: প্রতিটি ছাপা পাতায় আসে
   const wm = print.watermark ? `<div class="bp-wm">${esc(print.watermark)}</div>` : '';
 
-  const html =
-    `<!doctype html><html lang="bn"><head><meta charset="utf-8"><title>${esc(title || ' ')}</title>${links}` +
-    `<style>${css}</style>` +
-    `<style>` +
-    `@page { size: A4 ${paper}; margin: ${margin}; ${footer} }` +
-    `body { background: #fff !important; }` +
-    `.bp-grid { display: grid; width: 100%; height: 100vh; }` +
-    `.bp-grid-cols { grid-template-columns: 1fr 1fr; }` +
-    `.bp-grid-rows { grid-template-rows: 1fr 1fr; }` +
-    `.bp-grid-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }` +
-    `.bp-cell { overflow: hidden; min-width: 0; min-height: 0; padding: 4mm; box-sizing: border-box; }` +
-    `.bp-grid-cols .bp-cell + .bp-cell { border-left: 1px dashed #000; }` +
-    `.bp-grid-rows .bp-cell + .bp-cell { border-top: 1px dashed #000; }` +
-    `.bp-grid-4 .bp-cell:nth-child(2n) { border-left: 1px dashed #000; }` +
-    `.bp-grid-4 .bp-cell:nth-child(n+3) { border-top: 1px dashed #000; }` +
-    `.bp-wm { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) rotate(-30deg);` +
-    ` font-size: 64px; color: rgba(0,0,0,.08); white-space: nowrap; pointer-events: none; }` +
-    `</style></head>` +
-    `<body>${body}${wm}</body></html>`;
+  // আগের বাক্স বা স্টাইল থাকলে সরানো
+  document.getElementById(BOX_ID)?.remove();
+  document.getElementById(STYLE_ID)?.remove();
 
-  printFrame(html, title);
+  const style = document.createElement('style');
+  style.id = STYLE_ID;
+  style.textContent = printCss(pageRule);
+  document.head.appendChild(style);
+
+  const box = document.createElement('div');
+  box.id = BOX_ID;
+  box.setAttribute('aria-hidden', 'true');
+  box.innerHTML = `${body}${wm}`;
+  document.body.appendChild(box);
+
+  printNow(box, title);
 }
