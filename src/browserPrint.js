@@ -60,17 +60,23 @@ const printCss = (pageRule) =>
   ` font-size: 64px; color: rgba(0,0,0,.08); white-space: nowrap; pointer-events: none; }`;
 
 // পেপার বসিয়ে প্রিন্ট ডায়ালগ খোলে; ছবি ও ফন্ট আসার পর, আর অপেক্ষার সীমা সহ
-function printNow(box, title) {
-  // Save as PDF-এর ডিফল্ট নাম এই পেজের শিরোনাম থেকে আসে
+function printNow(box, style, title) {
+  // Save as PDF-এর ডিফল্ট নাম এই পেজের শিরোনাম থেকে আসে; প্রিন্টের পর আগের শিরোনাম ফেরানো হয়
   const oldTitle = document.title;
   document.title = title || ' ';
   document.body.classList.add('bp-printing');
 
-  // Firefox ডায়ালগ খোলার সময় শিরোনাম (ফাইলের নাম) পড়ে, আর afterprint অনেক আগে আসতে পারে।
-  // তাই এখানে শিরোনাম বা পেপার সরানো হয় না। শিরোনাম অনেক পরে আগের অবস্থায় ফেরে; পেপার পরের প্রিন্টের সময় সরে।
-  setTimeout(() => {
-    if (document.title === (title || ' ')) document.title = oldTitle;
-  }, 600000);
+  let done = false;
+  const cleanup = () => {
+    if (done) return;
+    done = true;
+    document.body.classList.remove('bp-printing');
+    document.title = oldTitle;
+    box.remove();
+    style.remove();
+  };
+  window.addEventListener('afterprint', cleanup, { once: true });
+  setTimeout(cleanup, 300000); // যদি afterprint না আসে (অনেক পরে, যাতে ডায়ালগ খোলা থাকলেও পেপার না সরে)
 
   const imgs = Array.from(box.querySelectorAll('img'));
   const imgsReady = Promise.all(
@@ -137,5 +143,5 @@ export function printInBrowser({ sheet, landscape, margins, copies = 1, stacked 
   box.innerHTML = `${body}${wm}`;
   document.body.appendChild(box);
 
-  printNow(box, title);
+  printNow(box, style, title);
 }
