@@ -962,14 +962,6 @@ select.langsel:focus-visible, select.sizesel:focus-visible, select.fontsel:focus
 .q > .qno { width: 1.6em; margin-right: 0; }
 /* নম্বর-ঘর লেখার বক্সের উপরে থাকে, যাতে ক্লিক করে লেখা ও সিলেক্ট করা যায় */
 .q > .qmark { position: relative; z-index: 2; }
-/* নম্বর-ঘর: মোবাইলে Noto Sans Serif; PC-তে প্রশ্নের লেখার ফন্ট (inherit); ছাপা ও PDF-এ পেপারের মূল ফন্ট */
-.q > .qmark { font-family: inherit !important; }
-@media (max-width: 760px) {
-  .q > .qmark { font-family: "Noto Sans Bengali", sans-serif !important; }
-}
-@media print {
-  .q > .qmark { font-family: var(--ff, "SutonnyOMJ", "Nikosh", "Noto Sans Bengali", sans-serif) !important; }
-}
 
 
 .sec { margin: 12px 0 4px; break-after: avoid; }
