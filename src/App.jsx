@@ -518,31 +518,6 @@ export default function App() {
     });
   }, []);
 
-  // নামসহ PDF ফাইল ডাউনলোড: প্রিন্ট ডায়ালগ লাগে না, তাই Firefox (Android সহ) ও অন্য ব্রাউজারে ফাইলের নাম ঠিক থাকে
-  const doDownload = useCallback(async (copies = 1, stack = false) => {
-    const stacked = copies === 2 && stack;
-    setDlg(null);
-    core() && core().flush();
-    const { orient: o, margins: m } = layoutRef.current;
-    setBusy(true);
-    try {
-      const pdf = await exportPdf({
-        sheet: sheetRef.current,
-        host: printMultiRef.current,
-        landscape: o === 'landscape',
-        margins: m,
-        copies,
-        stacked,
-        print: getPrintOpts(),
-      });
-      pdf.save(pdfFileName());
-    } catch (e) {
-      window.alert('PDF বানানো যায়নি। আবার চেষ্টা করুন।');
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-
   // how big each copy will print (for the warning in the print dialog)
   const estimateCopies = useCallback(
     (copies, stack) =>
@@ -1428,7 +1403,7 @@ export default function App() {
           }}
         />
       )}
-      {dlg && dlg.type === 'print' && <PrintDialog onClose={() => setDlg(null)} onPrint={doPrint} onDownload={doDownload} onEstimate={estimateCopies} />}
+      {dlg && dlg.type === 'print' && <PrintDialog onClose={() => setDlg(null)} onPrint={doPrint} onEstimate={estimateCopies} />}
       {dlg && dlg.type === 'papers' && (
         <PapersDialog
           onClose={() => setDlg(null)}
@@ -2168,7 +2143,7 @@ function OmrDialog({ onClose, onMake }) {
   );
 }
 
-function PrintDialog({ onClose, onPrint, onDownload, onEstimate }) {
+function PrintDialog({ onClose, onPrint, onEstimate }) {
   const [copies, setCopies] = useState(1);
   const [stack, setStack] = useState(false); // 2 copies: side by side or one above the other
   const [pct, setPct] = useState(null); // how big each copy will print, in percent of its real size
@@ -2191,9 +2166,6 @@ function PrintDialog({ onClose, onPrint, onDownload, onEstimate }) {
       actions={
         <>
           <button className="tbtn" onClick={onClose}>বাতিল</button>
-          <button className="tbtn" onClick={() => onDownload(copies, stack)} title="নামসহ PDF ফাইল ডাউনলোড (Firefox ও মোবাইলে ভালো কাজ করে)">
-            ফাইল ডাউনলোড
-          </button>
           <button
             className="tbtn primary"
             onClick={() => onPrint(copies, stack)}

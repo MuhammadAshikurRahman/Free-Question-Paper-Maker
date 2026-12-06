@@ -1,3 +1,4 @@
+
 // pdfExport.js
 // Makes the question paper's PDF inside the app, at a fixed A4 size, the same on every device.
 //
@@ -13,8 +14,8 @@ import { jsPDF } from 'jspdf';
 
 const PX_PER_MM = 96 / 25.4;
 const PX_PER_CM = 96 / 2.54;
-const SHARPNESS = 3; // image resolution: 3 keeps the Bangla letters sharp on a phone and on a printer
-const JPEG_QUALITY = 1; // সর্বোচ্চ মান: লেখার ধার যেন JPEG-এর কারণে ঝাপসা না হয়
+const SHARPNESS = 2; // image resolution: 2 is sharp on a phone and on a printer
+const JPEG_QUALITY = 0.92;
 const STAGE = 'pdf-stage'; // class of the copy of the paper that is drawn for the PDF
 const PAPER_MM = {
   portrait: { w: 210, h: 297 },
